@@ -205,7 +205,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div
-      className="os-wallpaper animate-os-fade-in relative flex h-full w-full flex-col justify-between overflow-hidden px-[22px] pb-[32px] pt-[28px] sm:px-[24px] sm:pb-[28px] sm:pt-[56px]"
+      className="os-wallpaper animate-os-fade-in relative flex h-full w-full flex-col overflow-hidden px-[22px] pb-[32px] pt-[28px] sm:px-[24px] sm:pb-[28px] sm:pt-[56px]"
       style={{fontFamily: activeFont?.family}}
     >
       <WallpaperBackdrop prefs={themePrefs} />
@@ -237,9 +237,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
         >
           {/* Page 1 */}
-          <div className="flex h-full w-full shrink-0 flex-col justify-start gap-[18px] px-[22px] sm:justify-between sm:gap-0 sm:px-[24px]">
+          <div className="flex h-full w-full shrink-0 flex-col px-[22px] sm:px-[24px]">
             {/* Top Time & Date Widget */}
-            <div className="flex flex-col items-center">
+            <div className="mt-auto flex flex-col items-center">
               <div
                 className="font-medium tracking-[0.05em]"
                 style={{color: fontColor, fontSize: `${17.5 * fontScale}px`}}
@@ -265,7 +265,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             {/* Weather & Mood Capsule Widget */}
-            <div className="my-0 flex flex-col items-center py-0 sm:my-auto sm:py-2">
+            <div className="mb-[24px] mt-[16px] flex flex-col items-center py-0 sm:my-auto sm:py-2">
               <div className="glass-pill flex items-center gap-[8px] rounded-full px-[22px] py-[10px]">
                 <span
                   className="whitespace-nowrap font-medium tracking-[0.07em]"
@@ -294,7 +294,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             {/* Primary Widget + App Grid */}
-            <div className="flex flex-col gap-[12px] sm:gap-[20px]">
+            <div className="mb-0 flex flex-col gap-[12px] sm:gap-[20px]">
               {/* Top Section: 2x2 Calendar Widget (left) + 2x2 Apps (right) */}
               <div className="grid grid-cols-4 gap-x-[16px] gap-y-[12px] sm:gap-y-[16px]">
                 {/* 2x2 Calendar Widget */}
@@ -393,7 +393,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           {/* Page 2 */}
-          <div className="flex h-full w-full shrink-0 flex-col px-[22px] pt-[8px] sm:px-[24px]">
+          <div className="flex h-full w-full shrink-0 flex-col justify-end px-[22px] sm:justify-start sm:pt-[8px] sm:px-[24px]">
             <div className="grid grid-cols-4 gap-x-[16px] gap-y-[22px]">
               {PAGE2_APPS.map((app) => (
                 <AppTileButton
@@ -453,7 +453,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Bottom Frosted Dock */}
       <nav
         aria-label="常用应用栏"
-        className="glass-dock relative z-10 mt-[16px] grid shrink-0 grid-cols-4 gap-x-[16px] rounded-[28px] p-[12px]"
+        className="glass-dock relative z-10 grid shrink-0 grid-cols-4 gap-x-[16px] rounded-[28px] p-[12px]"
       >
         {DOCK_APPS.map((app) => (
           <AppTileButton
