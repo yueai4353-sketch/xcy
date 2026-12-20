@@ -205,7 +205,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div
-      className="os-wallpaper animate-os-fade-in relative flex h-full w-full flex-col justify-between overflow-hidden px-[22px] pb-[24px] pt-[50px] sm:px-[24px] sm:pb-[28px] sm:pt-[56px]"
+      className="os-wallpaper animate-os-fade-in relative flex h-full w-full flex-col justify-between overflow-hidden px-[22px] pb-[32px] pt-[28px] sm:px-[24px] sm:pb-[28px] sm:pt-[56px]"
       style={{fontFamily: activeFont?.family}}
     >
       <WallpaperBackdrop prefs={themePrefs} />
@@ -237,7 +237,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
         >
           {/* Page 1 */}
-          <div className="flex h-full w-full shrink-0 flex-col justify-start gap-[24px] px-[22px] sm:justify-between sm:gap-0 sm:px-[24px]">
+          <div className="flex h-full w-full shrink-0 flex-col justify-start gap-[18px] px-[22px] sm:justify-between sm:gap-0 sm:px-[24px]">
             {/* Top Time & Date Widget */}
             <div className="flex flex-col items-center">
               <div
@@ -453,7 +453,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Bottom Frosted Dock */}
       <nav
         aria-label="常用应用栏"
-        className="glass-dock relative z-10 mt-[12px] grid shrink-0 grid-cols-4 gap-x-[16px] rounded-[28px] p-[12px] sm:mt-[16px]"
+        className="glass-dock relative z-10 mt-[16px] grid shrink-0 grid-cols-4 gap-x-[16px] rounded-[28px] p-[12px]"
       >
         {DOCK_APPS.map((app) => (
           <AppTileButton
