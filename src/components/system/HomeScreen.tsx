@@ -237,7 +237,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
         >
           {/* Page 1 */}
-          <div className="flex h-full w-full shrink-0 flex-col justify-evenly gap-[10px] px-[22px] sm:justify-between sm:gap-0 sm:px-[24px]">
+          <div className="flex h-full w-full shrink-0 flex-col justify-start gap-[24px] px-[22px] sm:justify-between sm:gap-0 sm:px-[24px]">
             {/* Top Time & Date Widget */}
             <div className="flex flex-col items-center">
               <div
