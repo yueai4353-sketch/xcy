@@ -224,7 +224,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             suppressClickRef.current = false;
           }
         }}
-        className="relative z-10 -mx-[22px] flex min-h-0 flex-1 touch-pan-y select-none flex-col overflow-hidden sm:-mx-[24px]"
+        className="no-scrollbar relative z-10 -mx-[22px] flex min-h-0 flex-1 touch-pan-y select-none flex-col overflow-hidden sm:-mx-[24px]"
       >
         <div
           className={`flex h-full w-full will-change-transform ${

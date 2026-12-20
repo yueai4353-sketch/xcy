@@ -667,16 +667,17 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   }
 
   return (
-    <div className="animate-os-app-open relative flex h-full w-full flex-col bg-[#f3f3f4] text-[#1c1c1e]">
+    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f3f3f4] text-[#1c1c1e] px-5 pb-7 pt-11">
       {/* Top Bar Buttons */}
-      <div className="flex items-center justify-between px-4 pt-9 sm:pt-11">
+      <div className="flex h-[48px] items-center justify-between px-4 -mx-5 -mt-11 pt-11 mb-2">
         <button
           type="button"
           onClick={onClose}
           aria-label="返回主屏幕"
-          className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-white text-[#1c1c1e] shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition hover:bg-[#fafafa] active:scale-95"
+          className="glass-surface flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-[calc(14px*var(--os-font-scale,1))] font-medium text-[#3d4753] transition hover:bg-white/75 active:scale-95"
         >
-          <ChevronLeft className="h-[21px] w-[21px]" strokeWidth={2.2} />
+          <ChevronLeft className="h-[16px] w-[16px]" strokeWidth={2.2} />
+          <span>返回</span>
         </button>
 
         <button

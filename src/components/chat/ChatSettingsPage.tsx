@@ -153,16 +153,17 @@ export const ChatSettingsPage: React.FC<ChatSettingsPageProps> = ({
   };
 
   return (
-    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f3f3f4] text-[#1c1c1e]">
+    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f3f3f4] text-[#1c1c1e] px-5 pb-7 pt-11">
       {/* Header */}
-      <header className="flex shrink-0 items-center justify-between px-4 pb-3 pt-9 sm:pt-11">
+      <header className="flex h-[48px] shrink-0 items-center justify-between px-4 -mx-5 -mt-11 pt-11 mb-2">
         <button
           type="button"
           onClick={onBack}
           aria-label="返回聊天"
-          className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-white text-[#1c1c1e] shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition hover:bg-[#fafafa] active:scale-95"
+          className="glass-surface flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-[calc(14px*var(--os-font-scale,1))] font-medium text-[#3d4753] transition hover:bg-white/75 active:scale-95"
         >
-          <ChevronLeft className="h-[20px] w-[20px]" strokeWidth={2.2} />
+          <ChevronLeft className="h-[16px] w-[16px]" strokeWidth={2.2} />
+          <span>返回</span>
         </button>
 
         <h1 className="text-[calc(17px*var(--os-font-scale,1))] font-semibold text-[#1c1c1e]">个人主页</h1>

@@ -422,23 +422,24 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
   };
 
   return (
-    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f3f3f4] text-[#1c1c1e]">
+    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f3f3f4] text-[#1c1c1e] px-5 pb-7 pt-11">
       {/* Top Frosted Header (matches IMG_6161) */}
-      <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 bg-[#f3f3f4]/88 px-3.5 pb-2.5 pt-9 backdrop-blur-md sm:pt-11">
+      <header className="relative z-20 flex h-[48px] shrink-0 items-center justify-between gap-2 px-3.5 -mx-5 -mt-11 pt-11 mb-2">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
             aria-label="返回消息列表"
-            className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full bg-white text-[#1c1c1e] shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition hover:bg-[#fafafa] active:scale-95"
+            className="glass-surface flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-[calc(14px*var(--os-font-scale,1))] font-medium text-[#3d4753] transition hover:bg-white/75 active:scale-95"
           >
-            <ChevronLeft className="h-[20px] w-[20px]" strokeWidth={2.2} />
+            <ChevronLeft className="h-[16px] w-[16px]" strokeWidth={2.2} />
+            <span className="hidden sm:inline">返回</span>
           </button>
 
           <AvatarCircle
             src={contactAvatar}
             alt={contactName}
-            sizeClass="h-[38px] w-[38px]"
+            sizeClass="h-[36px] w-[36px]"
           />
 
           <div className="min-w-0 flex-1">
