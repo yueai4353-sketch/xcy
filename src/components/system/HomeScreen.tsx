@@ -427,17 +427,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </div>
 
-      {/* Page Indicator Dots */}
+      {/* Page Indicator Dots (Pinned to bottom and hidden so Dock stays anchored at bottom) */}
       <div
-        className="relative z-10 mb-[12px] mt-[14px] flex items-center justify-center gap-[10px] sm:mb-[18px] sm:mt-[22px]"
+        className="pointer-events-none absolute bottom-0 left-0 right-0 z-0 flex h-0 items-center justify-center gap-[10px] overflow-hidden opacity-0"
         role="tablist"
         aria-label="桌面分页"
+        aria-hidden="true"
       >
         {Array.from({length: TOTAL_PAGES}).map((_, idx) => (
           <button
             key={idx}
             type="button"
             role="tab"
+            tabIndex={-1}
             aria-selected={page === idx}
             aria-label={`第 ${idx + 1} 页`}
             onClick={() => setPage(idx)}
@@ -451,7 +453,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Bottom Frosted Dock */}
       <nav
         aria-label="常用应用栏"
-        className="glass-dock relative z-10 grid grid-cols-4 gap-x-[16px] rounded-[28px] p-[12px]"
+        className="glass-dock relative z-10 mt-[12px] grid shrink-0 grid-cols-4 gap-x-[16px] rounded-[28px] p-[12px] sm:mt-[16px]"
       >
         {DOCK_APPS.map((app) => (
           <AppTileButton
