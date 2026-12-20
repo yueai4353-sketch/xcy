@@ -69,7 +69,7 @@ const AppTileButton: React.FC<{
       </div>
       {showLabel && (
         <span
-          className="mt-[7px] font-medium leading-none tracking-[0.02em]"
+          className="mt-[5px] font-medium leading-none tracking-[0.02em] sm:mt-[7px]"
           style={{
             color: themePrefs.fontColor,
             fontSize: `${(12 * (themePrefs.fontScale || 100)) / 100}px`,
@@ -237,7 +237,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
         >
           {/* Page 1 */}
-          <div className="flex h-full w-full shrink-0 flex-col justify-between px-[22px] sm:px-[24px]">
+          <div className="flex h-full w-full shrink-0 flex-col justify-evenly gap-[10px] px-[22px] sm:justify-between sm:gap-0 sm:px-[24px]">
             {/* Top Time & Date Widget */}
             <div className="flex flex-col items-center">
               <div
@@ -253,7 +253,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {timeText}
               </div>
               <span
-                className="mt-[16px] font-normal tracking-[0.01em]"
+                className="mt-[8px] font-normal tracking-[0.01em] sm:mt-[16px]"
                 style={{
                   color: fontColor,
                   opacity: 0.9,
@@ -265,7 +265,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             {/* Weather & Mood Capsule Widget */}
-            <div className="my-auto flex flex-col items-center py-2">
+            <div className="my-0 flex flex-col items-center py-0 sm:my-auto sm:py-2">
               <div className="glass-pill flex items-center gap-[8px] rounded-full px-[22px] py-[10px]">
                 <span
                   className="whitespace-nowrap font-medium tracking-[0.07em]"
@@ -282,7 +282,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </span>
               </div>
               <span
-                className="mt-[14px] font-normal tracking-[0.01em]"
+                className="mt-[8px] font-normal tracking-[0.01em] sm:mt-[14px]"
                 style={{
                   color: fontColor,
                   opacity: 0.9,
@@ -294,9 +294,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             {/* Primary Widget + App Grid */}
-            <div className="flex flex-col gap-[20px]">
+            <div className="flex flex-col gap-[12px] sm:gap-[20px]">
               {/* Top Section: 2x2 Calendar Widget (left) + 2x2 Apps (right) */}
-              <div className="grid grid-cols-4 gap-x-[16px] gap-y-[16px]">
+              <div className="grid grid-cols-4 gap-x-[16px] gap-y-[12px] sm:gap-y-[16px]">
                 {/* 2x2 Calendar Widget */}
                 <div className="col-span-2 row-span-2 flex flex-col items-center justify-end">
                   <div className="glass-calendar flex min-h-[132px] w-full max-w-[140px] flex-col justify-between rounded-[20px] px-[9px] py-[8px]">
@@ -356,7 +356,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     </div>
                   </div>
                   <span
-                    className="mt-[7px] font-medium leading-none tracking-[0.01em]"
+                    className="mt-[5px] font-medium leading-none tracking-[0.01em] sm:mt-[7px]"
                     style={{
                       color: fontColor,
                       opacity: 0.9,
@@ -429,7 +429,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* Page Indicator Dots */}
       <div
-        className="relative z-10 mb-[18px] mt-[22px] flex items-center justify-center gap-[10px]"
+        className="relative z-10 mb-[12px] mt-[14px] flex items-center justify-center gap-[10px] sm:mb-[18px] sm:mt-[22px]"
         role="tablist"
         aria-label="桌面分页"
       >
