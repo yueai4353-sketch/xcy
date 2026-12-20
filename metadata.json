@@ -1,0 +1,6 @@
+{
+  "name": "小手机",
+  "description": "面向 AI-Native 陪伴体验的 iOS 风格虚拟操作系统 PWA 主界面，包含加载页、锁屏、主屏幕小组件与应用占位。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

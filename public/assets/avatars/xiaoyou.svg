@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+  <rect width="200" height="200" fill="#f7f7f5" />
+  <g stroke="#222225" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Pomelo body: slightly tapered crown & round base -->
+    <path d="M100 62 C114 62 122 70 132 82 C143 95 148 109 148 123 C148 148 127 166 100 166 C73 166 52 148 52 123 C52 109 57 95 68 82 C78 70 86 62 100 62 Z" fill="#ffffff" />
+    <!-- Top stem -->
+    <path d="M100 62 C100 50 97 42 92 36" />
+    <!-- Leaf -->
+    <path d="M100 52 C112 36 134 36 142 46 C132 58 112 59 100 52 Z" fill="#ffffff" />
+    <path d="M103 51 C115 47 126 46 136 46" stroke-width="3.6" />
+    <!-- Subtle inner contour highlight & peel texture dots -->
+    <path d="M68 112 C66 124 69 135 76 143" stroke-width="4" />
+    <circle cx="122" cy="108" r="1.8" fill="#222225" stroke="none" />
+    <circle cx="128" cy="118" r="1.8" fill="#222225" stroke="none" />
+    <circle cx="118" cy="123" r="1.8" fill="#222225" stroke="none" />
+  </g>
+</svg>

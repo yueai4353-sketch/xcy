@@ -1,0 +1,348 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    background-color: #ddeaf7;
+    color: #3f4854;
+  }
+}
+
+/* Dreamy pastel mesh wallpaper faithfully matching Figure 1 */
+.os-wallpaper {
+  background-color: #d6e6f6;
+  background-image:
+    radial-gradient(ellipse 85% 58% at 14% 4%, #f4f6fc 0%, rgba(244, 246, 252, 0.55) 45%, transparent 75%),
+    radial-gradient(ellipse 90% 62% at 92% 8%, #85b2ea 0%, rgba(145, 187, 238, 0.72) 42%, transparent 76%),
+    radial-gradient(ellipse 75% 52% at 62% 38%, rgba(169, 206, 245, 0.75) 0%, transparent 70%),
+    radial-gradient(ellipse 85% 56% at 6% 78%, #caf0e7 0%, rgba(206, 242, 234, 0.78) 46%, transparent 76%),
+    radial-gradient(ellipse 78% 58% at 96% 88%, #d7e5f8 0%, rgba(215, 229, 248, 0.68) 48%, transparent 78%),
+    linear-gradient(175deg, #e7eef8 0%, #c4dbf5 36%, #cbe4f6 64%, #e3f0f8 100%);
+}
+
+/* Outer studio backdrop for desktop viewports */
+.studio-backdrop {
+  background-color: #e4edf7;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.85) 0%, transparent 55%),
+    radial-gradient(circle at 86% 18%, rgba(164, 199, 240, 0.42) 0%, transparent 52%),
+    radial-gradient(circle at 12% 88%, rgba(204, 239, 231, 0.55) 0%, transparent 55%),
+    radial-gradient(circle at 88% 86%, rgba(206, 223, 247, 0.48) 0%, transparent 52%);
+}
+
+/* Pillowy frosted glass widget bar */
+.glass-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(229, 240, 252, 0.52) 0%,
+    rgba(195, 219, 245, 0.42) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.72),
+    inset 0 -2px 5px rgba(138, 174, 218, 0.18),
+    0 8px 20px -10px rgba(107, 146, 194, 0.35);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Frosted glass calendar card */
+.glass-calendar {
+  background: linear-gradient(
+    145deg,
+    rgba(235, 244, 253, 0.56) 0%,
+    rgba(205, 226, 248, 0.40) 58%,
+    rgba(209, 236, 242, 0.46) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1.5px 3px rgba(255, 255, 255, 0.85),
+    inset 0 -3px 8px rgba(145, 180, 222, 0.14),
+    0 10px 26px -14px rgba(104, 142, 188, 0.32);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* Frosted sky-blue app icon tile (upper 2x2 grid) */
+.glass-icon-blue {
+  background: linear-gradient(
+    160deg,
+    rgba(218, 235, 253, 0.58) 0%,
+    rgba(178, 210, 247, 0.54) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.78),
+    inset 0 -2px 5px rgba(128, 168, 220, 0.22),
+    0 6px 14px -8px rgba(96, 136, 186, 0.28);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Soft mint-aqua app icon tile (日历 / 查手机) */
+.glass-icon-mint {
+  background: linear-gradient(
+    160deg,
+    rgba(222, 244, 245, 0.62) 0%,
+    rgba(190, 228, 237, 0.54) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.8),
+    inset 0 -2px 5px rgba(124, 182, 198, 0.18),
+    0 6px 14px -8px rgba(96, 146, 174, 0.24);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Soft icy-blue app icon tile (购物 / 小红书) */
+.glass-icon-ice {
+  background: linear-gradient(
+    160deg,
+    rgba(222, 238, 253, 0.62) 0%,
+    rgba(187, 217, 247, 0.54) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.8),
+    inset 0 -2px 5px rgba(132, 172, 220, 0.2),
+    0 6px 14px -8px rgba(96, 136, 186, 0.24);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Frosted bottom dock shell */
+.glass-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(232, 245, 248, 0.52) 0%,
+    rgba(215, 236, 245, 0.38) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.66);
+  box-shadow:
+    inset 0 1.5px 3px rgba(255, 255, 255, 0.82),
+    0 12px 30px -16px rgba(102, 142, 188, 0.26);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+/* Frosted dock icon tile (extra soft translucent white) */
+.glass-dock-tile {
+  background: linear-gradient(
+    160deg,
+    rgba(248, 252, 255, 0.68) 0%,
+    rgba(224, 239, 250, 0.46) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.9),
+    0 4px 12px -6px rgba(112, 148, 188, 0.2);
+}
+
+/* Generic frosted surface for placeholder app sheets */
+.glass-surface {
+  background: linear-gradient(
+    155deg,
+    rgba(245, 250, 255, 0.68) 0%,
+    rgba(224, 238, 252, 0.48) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.85),
+    0 10px 26px -14px rgba(104, 142, 188, 0.24);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+/* Clear non-frosted icon tile variants when 浅色磨砂 is off */
+.glass-icon-clear {
+  background: rgba(145, 178, 218, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 4px 12px -8px rgba(72, 102, 142, 0.2);
+}
+
+.glass-dock-tile-clear {
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: 0 4px 10px -6px rgba(72, 102, 142, 0.16);
+}
+
+/* Custom monochrome range slider matching the Theme panel screenshot */
+.theme-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 9999px;
+  background: #e5e5ea;
+  outline: none;
+  cursor: pointer;
+}
+
+.theme-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #222224;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: transform 150ms ease;
+}
+
+.theme-slider::-webkit-slider-thumb:active {
+  transform: scale(1.08);
+}
+
+.theme-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #222224;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+
+/* Hidden scrollbar while retaining smooth touch/wheel scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@keyframes os-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes os-app-open {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes os-pulse-soft {
+  0%, 100% {
+    opacity: 0.45;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes os-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+@keyframes os-hint-wobble {
+  0%, 100% {
+    transform: translate(-50%, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate(calc(-50% - 3px), -2px) rotate(-1.3deg);
+  }
+  45% {
+    transform: translate(calc(-50% + 3px), 1px) rotate(1.3deg);
+  }
+  70% {
+    transform: translate(calc(-50% - 2px), -1px) rotate(-0.8deg);
+  }
+  85% {
+    transform: translate(calc(-50% + 1.5px), 0.5px) rotate(0.6deg);
+  }
+}
+
+.animate-os-fade-in {
+  animation: os-fade-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-os-app-open {
+  animation: os-app-open 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-os-pulse-soft {
+  animation: os-pulse-soft 2.2s ease-in-out infinite;
+}
+
+.animate-os-progress {
+  animation: os-progress 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-os-hint-wobble {
+  animation: os-hint-wobble 2.2s ease-in-out infinite;
+}
+
+@keyframes chat-dot-jump {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.72;
+  }
+  30% {
+    transform: translateY(-4.5px);
+    opacity: 1;
+  }
+}
+
+.animate-chat-dot-1 {
+  animation: chat-dot-jump 1s ease-in-out infinite;
+}
+
+.animate-chat-dot-2 {
+  animation: chat-dot-jump 1s ease-in-out 0.16s infinite;
+}
+
+.animate-chat-dot-3 {
+  animation: chat-dot-jump 1s ease-in-out 0.32s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-os-fade-in,
+  .animate-os-app-open,
+  .animate-os-pulse-soft,
+  .animate-os-progress,
+  .animate-os-hint-wobble,
+  .animate-chat-dot-1,
+  .animate-chat-dot-2,
+  .animate-chat-dot-3 {
+    animation: none;
+  }
+}
