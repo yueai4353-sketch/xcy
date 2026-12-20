@@ -205,7 +205,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div
-      className="os-wallpaper animate-os-fade-in relative flex h-full w-full flex-col overflow-hidden px-[22px] pb-[32px] pt-[28px] sm:px-[24px] sm:pb-[28px] sm:pt-[56px]"
+      className="os-wallpaper animate-os-fade-in relative flex h-full w-full flex-col justify-end overflow-hidden px-[22px] pb-[32px] pt-[28px] sm:px-[24px] sm:pb-[28px] sm:pt-[56px]"
       style={{fontFamily: activeFont?.family}}
     >
       <WallpaperBackdrop prefs={themePrefs} />
