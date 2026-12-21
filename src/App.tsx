@@ -86,13 +86,13 @@ export default function App() {
         )}
 
         {stage === 'home' && activeApp === 'chat' && (
-          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+          <div className="absolute inset-0 z-20 bg-[#f3f3f4] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <ChatApp onClose={() => setActiveApp(null)} />
           </div>
         )}
 
         {stage === 'home' && activeApp === 'theme' && (
-          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+          <div className="absolute inset-0 z-20 bg-[#f5f5f7] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <ThemeApp
               prefs={themePrefs}
               onUpdatePrefs={updateThemePrefs}
@@ -102,25 +102,25 @@ export default function App() {
         )}
 
         {stage === 'home' && activeApp === 'profile' && (
-          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+          <div className="absolute inset-0 z-20 bg-[#f4f4f6] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <ArchivesApp onClose={() => setActiveApp(null)} />
           </div>
         )}
 
         {stage === 'home' && activeApp === 'preset' && (
-          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+          <div className="absolute inset-0 z-20 bg-[#f5f5f7] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <PresetApp onClose={() => setActiveApp(null)} />
           </div>
         )}
 
         {stage === 'home' && activeApp === 'worldbook' && (
-          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+          <div className="absolute inset-0 z-20 bg-[#f5f5f7] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <WorldbookApp onClose={() => setActiveApp(null)} />
           </div>
         )}
 
         {stage === 'home' && activeApp === 'settings' && (
-          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+          <div className="absolute inset-0 z-20 bg-[#fcfcfd] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <SettingsApp
               onClose={() => setActiveApp(null)}
               onLock={handleLock}
@@ -137,7 +137,7 @@ export default function App() {
           activeApp !== 'preset' &&
           activeApp !== 'worldbook' &&
           activeApp !== 'settings' && (
-            <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+            <div className="absolute inset-0 z-20 bg-[#d6e6f6] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
               <PlaceholderApp
                 appId={activeApp}
                 onClose={() => setActiveApp(null)}

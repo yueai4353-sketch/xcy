@@ -21,7 +21,7 @@ export const PlaceholderApp: React.FC<PlaceholderAppProps> = ({
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   return (
-    <div className="os-wallpaper animate-os-app-open relative flex h-full w-full flex-col overflow-hidden px-5 pb-7 pt-11">
+    <div className="os-wallpaper animate-os-app-open relative flex h-full w-full flex-col overflow-hidden px-5 pb-7 pt-3">
       {/* Compact Navigation Bar */}
       <header className="flex h-[48px] items-center justify-between">
         <button

@@ -669,7 +669,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   return (
     <div className="animate-os-app-open relative flex h-full w-full flex-col bg-[#f3f3f4] text-[#1c1c1e]">
       {/* Top Bar Buttons */}
-      <div className="flex items-center justify-between px-4 pt-9 sm:pt-11">
+      <div className="flex items-center justify-between px-4 pt-3">
         <button
           type="button"
           onClick={onClose}

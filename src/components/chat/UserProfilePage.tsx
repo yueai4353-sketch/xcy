@@ -194,7 +194,7 @@ export const UserProfilePage: React.FC<UserProfilePageProps> = ({
       className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f3f3f4] text-[#1c1c1e]"
     >
       {/* Top Bar */}
-      <header className="flex shrink-0 items-center justify-between px-4 pb-3 pt-9 sm:pt-11">
+      <header className="flex shrink-0 items-center justify-between px-4 pb-3 pt-3">
         <button
           type="button"
           onClick={onBack}

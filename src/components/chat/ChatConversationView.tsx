@@ -424,7 +424,7 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
   return (
     <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f3f3f4] text-[#1c1c1e]">
       {/* Top Frosted Header (matches IMG_6161) */}
-      <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 bg-[#f3f3f4]/88 px-3.5 pb-2.5 pt-9 backdrop-blur-md sm:pt-11">
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 bg-[#f3f3f4]/88 px-3.5 pb-2.5 pt-3 backdrop-blur-md">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
             type="button"
