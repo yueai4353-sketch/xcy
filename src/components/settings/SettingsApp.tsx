@@ -26,10 +26,12 @@ import {
   ApiConfigStore,
   ApiProviderType,
   ApiSchemeItem,
+  fetchRemoteModels,
   loadApiConfigAsync,
   loadApiConfigSync,
   PROVIDER_DEFAULT_MODELS,
   saveApiConfigStore,
+  testApiConnection,
 } from '../../utils/apiConfigStorage';
 
 interface SettingsAppProps {
@@ -379,6 +381,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
       name: '',
       provider: 'OpenAI',
       baseUrl: '',
+      apiKey: '',
       model: 'gpt-4o',
       enableNativeTools: true,
       enableVision: true,
@@ -406,6 +409,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
       ...editingScheme,
       name: trimmedName,
       baseUrl: editingScheme.baseUrl.trim(),
+      apiKey: editingScheme.apiKey.trim(),
       model: trimmedModel,
       updatedAt: Date.now(),
     };
@@ -434,18 +438,40 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     showToast('已删除 API 方案');
   };
 
-  const handleFetchModels = () => {
+  const handleFetchModels = async () => {
     if (!editingScheme) return;
-    const models = PROVIDER_DEFAULT_MODELS[editingScheme.provider] ?? ['gpt-4o'];
-    setFetchedModels(models);
-    setApiModalFeedback({
-      type: 'info',
-      text: `已获取 ${models.length} 个 ${editingScheme.provider} 可用模型，点击下方标签即可填入`,
-    });
+    if (!editingScheme.apiKey.trim()) {
+      setApiModalFeedback({type: 'err', text: '请先填写 API Key'});
+      return;
+    }
+    setApiModalFeedback({type: 'info', text: '正在拉取模型列表…'});
+    const result = await fetchRemoteModels(editingScheme);
+    if (result.ok && result.models.length > 0) {
+      setFetchedModels(result.models);
+      setApiModalFeedback({
+        type: 'ok',
+        text: `已获取 ${result.models.length} 个可用模型，点击标签即可填入`,
+      });
+    } else if (result.ok && result.models.length === 0) {
+      // Fallback to built-in defaults
+      const defaults = PROVIDER_DEFAULT_MODELS[editingScheme.provider] ?? ['gpt-4o'];
+      setFetchedModels(defaults);
+      setApiModalFeedback({
+        type: 'info',
+        text: `远程返回为空，已展示 ${defaults.length} 个默认模型`,
+      });
+    } else {
+      setFetchedModels([]);
+      setApiModalFeedback({type: 'err', text: result.error ?? '拉取失败'});
+    }
   };
 
-  const handleTestApiConnection = () => {
+  const handleTestApiConnection = async () => {
     if (!editingScheme) return;
+    if (!editingScheme.apiKey.trim()) {
+      setApiModalFeedback({type: 'err', text: '请先填写 API Key'});
+      return;
+    }
     if (
       editingScheme.baseUrl.trim() &&
       !/^https?:\/\//i.test(editingScheme.baseUrl.trim())
@@ -458,13 +484,12 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     }
     setIsTestingConnection(true);
     setApiModalFeedback(null);
-    window.setTimeout(() => {
-      setIsTestingConnection(false);
-      setApiModalFeedback({
-        type: 'ok',
-        text: `连接配置校验通过（${editingScheme.provider} · ${editingScheme.model || 'gpt-4o'}）`,
-      });
-    }, 350);
+    const result = await testApiConnection(editingScheme);
+    setIsTestingConnection(false);
+    setApiModalFeedback({
+      type: result.ok ? 'ok' : 'err',
+      text: result.message,
+    });
   };
 
   if (subPage === 'api') {
@@ -545,6 +570,9 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                       </div>
                       <div className="mt-1 truncate text-[calc(13.5px*var(--os-font-scale,1))] text-[#8e8e93]">
                         {scheme.model}
+                      </div>
+                      <div className="mt-0.5 truncate text-[calc(12px*var(--os-font-scale,1))] text-[#b4b5bc]">
+                        {scheme.apiKey ? `Key: ${'•'.repeat(4)}${scheme.apiKey.slice(-4)}` : '未填 Key'}
                       </div>
                     </div>
 
@@ -692,14 +720,28 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                     />
                   </div>
 
-                  {/* Server-side Proxy Auth Notice (keeps key out of UI) */}
+                  {/* API Key */}
                   <div>
-                    <div className="text-[calc(12.5px*var(--os-font-scale,1))] font-medium text-[#6e6f75]">
-                      服务鉴权 (Proxy Auth)
-                    </div>
-                    <div className="mt-1.5 flex min-h-[46px] items-center rounded-[14px] bg-[#efeff2] px-3.5 py-2.5 text-[calc(13.5px*var(--os-font-scale,1))] text-[#6e6f75]">
-                      由服务端安全代理 (/api/*) 托管密钥，无需在前端填写
-                    </div>
+                    <label
+                      htmlFor="api-cfg-key"
+                      className="block text-[calc(12.5px*var(--os-font-scale,1))] font-medium text-[#6e6f75]"
+                    >
+                      API Key
+                    </label>
+                    <input
+                      id="api-cfg-key"
+                      type="password"
+                      autoComplete="off"
+                      value={editingScheme.apiKey}
+                      onChange={(e) =>
+                        setEditingScheme({
+                          ...editingScheme,
+                          apiKey: e.target.value,
+                        })
+                      }
+                      placeholder="sk-..."
+                      className="mt-1.5 h-[46px] w-full rounded-[14px] bg-[#efeff2] px-3.5 text-[calc(15px*var(--os-font-scale,1))] text-[#111113] placeholder-[#a0a1a7] focus:outline-none"
+                    />
                   </div>
 
                   {/* Default Model */}

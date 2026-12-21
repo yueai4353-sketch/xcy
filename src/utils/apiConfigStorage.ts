@@ -10,6 +10,7 @@ export interface ApiSchemeItem {
   name: string;
   provider: ApiProviderType;
   baseUrl: string;
+  apiKey: string;
   model: string;
   enableNativeTools: boolean;
   enableVision: boolean;
@@ -42,6 +43,7 @@ const DEFAULT_SCHEMES: ApiSchemeItem[] = [
     name: 'OpenAI 官方',
     provider: 'OpenAI',
     baseUrl: '',
+    apiKey: '',
     model: 'gpt-4o',
     enableNativeTools: true,
     enableVision: true,
@@ -161,3 +163,126 @@ export async function loadApiConfigAsync(): Promise<ApiConfigStore> {
   }
   return loadApiConfigSync();
 }
+
+/** Resolve the base URL for a provider, using baseUrl override or the official default. */
+export function resolveBaseUrl(scheme: ApiSchemeItem): string {
+  if (scheme.baseUrl.trim()) return scheme.baseUrl.trim().replace(/\/+$/, '');
+  switch (scheme.provider) {
+    case 'OpenAI':
+      return 'https://api.openai.com/v1';
+    case 'Gemini':
+      return 'https://generativelanguage.googleapis.com/v1beta';
+    case 'Anthropic':
+      return 'https://api.anthropic.com/v1';
+    case 'DeepSeek':
+      return 'https://api.deepseek.com/v1';
+    case 'OpenAI-compatible':
+    default:
+      return 'https://api.openai.com/v1';
+  }
+}
+
+
+/** Fetch available models from the provider's /models endpoint. */
+export async function fetchRemoteModels(
+  scheme: ApiSchemeItem,
+): Promise<{ok: boolean; models: string[]; error?: string}> {
+  const base = resolveBaseUrl(scheme);
+  const key = scheme.apiKey.trim();
+  if (!key) return {ok: false, models: [], error: '请先填写 API Key'};
+
+  if (scheme.provider === 'Gemini') {
+    try {
+      const res = await fetch(`${base}/models?key=${encodeURIComponent(key)}`, {method: 'GET'});
+      if (!res.ok) return {ok: false, models: [], error: `HTTP ${res.status}: ${res.statusText}`};
+      const data = (await res.json()) as {models?: Array<{name?: string}>};
+      const models = (data.models ?? []).map((m) => (m.name ?? '').replace(/^models\//, '')).filter(Boolean);
+      return {ok: true, models};
+    } catch (err) {
+      return {ok: false, models: [], error: `请求失败: ${(err as Error).message}`};
+    }
+  }
+
+  if (scheme.provider === 'Anthropic') {
+    return {ok: true, models: PROVIDER_DEFAULT_MODELS.Anthropic};
+  }
+
+  try {
+    const res = await fetch(`${base}/models`, {
+      method: 'GET',
+      headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'},
+    });
+    if (!res.ok) return {ok: false, models: [], error: `HTTP ${res.status}: ${res.statusText}`};
+    const data = (await res.json()) as {data?: Array<{id?: string}>};
+    const models = (data.data ?? []).map((m) => m.id ?? '').filter(Boolean).sort();
+    return {ok: true, models};
+  } catch (err) {
+    return {ok: false, models: [], error: `请求失败: ${(err as Error).message}`};
+  }
+}
+
+
+/** Test the API connection by sending a tiny chat completion request. */
+export async function testApiConnection(
+  scheme: ApiSchemeItem,
+): Promise<{ok: boolean; message: string}> {
+  const base = resolveBaseUrl(scheme);
+  const key = scheme.apiKey.trim();
+  const model = scheme.model.trim() || 'gpt-4o';
+  if (!key) return {ok: false, message: '请先填写 API Key'};
+
+  if (scheme.provider === 'Gemini') {
+    try {
+      const url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({contents: [{parts: [{text: 'Hi'}]}], generationConfig: {maxOutputTokens: 4}}),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        return {ok: false, message: `HTTP ${res.status}${body ? ': ' + body.slice(0, 120) : ''}`};
+      }
+      return {ok: true, message: `连接成功（${scheme.provider} · ${model}）`};
+    } catch (err) {
+      return {ok: false, message: `请求失败: ${(err as Error).message}`};
+    }
+  }
+
+  if (scheme.provider === 'Anthropic') {
+    try {
+      const res = await fetch(`${base}/messages`, {
+        method: 'POST',
+        headers: {
+          'x-api-key': key, 'anthropic-version': '2023-06-01',
+          'Content-Type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        body: JSON.stringify({model, max_tokens: 4, messages: [{role: 'user', content: 'Hi'}]}),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        return {ok: false, message: `HTTP ${res.status}${body ? ': ' + body.slice(0, 120) : ''}`};
+      }
+      return {ok: true, message: `连接成功（${scheme.provider} · ${model}）`};
+    } catch (err) {
+      return {ok: false, message: `请求失败: ${(err as Error).message}`};
+    }
+  }
+
+  // OpenAI / DeepSeek / OpenAI-compatible
+  try {
+    const res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'},
+      body: JSON.stringify({model, max_tokens: 4, messages: [{role: 'user', content: 'Hi'}]}),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return {ok: false, message: `HTTP ${res.status}${body ? ': ' + body.slice(0, 120) : ''}`};
+    }
+    return {ok: true, message: `连接成功（${scheme.provider} · ${model}）`};
+  } catch (err) {
+    return {ok: false, message: `请求失败: ${(err as Error).message}`};
+  }
+}
+
