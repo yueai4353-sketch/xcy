@@ -4,16 +4,19 @@
   html,
   body,
   #root {
-    height: 100lvh;
-    width: 100%;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
+    width: 100vw !important;
+    height: 100vh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-x pan-y !important;
+    box-sizing: border-box !important;
+    -webkit-text-size-adjust: 100% !important;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    overscroll-behavior: none;
-    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
     background-color: #ddeaf7;
