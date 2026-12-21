@@ -135,6 +135,15 @@ export const ThemeApp: React.FC<ThemeAppProps> = ({
   const [iconSectionOpen, setIconSectionOpen] = useState(false);
   const [fontSectionOpen, setFontSectionOpen] = useState(false);
 
+  // Fullscreen mode toggle
+  const [fullscreenMode, setFullscreenMode] = useState(() => {
+    try {
+      return localStorage.getItem('desktop_fullscreen_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
   // Wallpaper import state
   const [wallpaperUrlInput, setWallpaperUrlInput] = useState('');
   const [wallpaperStatus, setWallpaperStatus] = useState<{
@@ -182,6 +191,16 @@ export const ThemeApp: React.FC<ThemeAppProps> = ({
   ].join(' · ');
 
   const fontSummary = `${activeFont.name} · ${prefs.fontScale}% · ${prefs.fontColor.toUpperCase()}`;
+
+  const handleFullscreenToggle = (next: boolean) => {
+    setFullscreenMode(next);
+    localStorage.setItem('desktop_fullscreen_mode', next.toString());
+    if (next) {
+      document.documentElement.classList.add('fullscreen-mode');
+    } else {
+      document.documentElement.classList.remove('fullscreen-mode');
+    }
+  };
 
   const getTargetSlotIndex = (): number => {
     if (
@@ -489,6 +508,25 @@ export const ThemeApp: React.FC<ThemeAppProps> = ({
 
       {/* Scrollable Settings Body */}
       <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-4 pb-10 pt-4">
+        {/* Card: 顶部全屏模式 */}
+        <section className="shrink-0 overflow-hidden rounded-[22px] border border-black/[0.05] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.025)]">
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0">
+              <div className="text-[calc(16px*var(--os-font-scale,1))] font-bold tracking-tight text-[#1d1d1f]">
+                顶部全屏
+              </div>
+              <p className="mt-0.5 text-[calc(12px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                桌面内容突破安全区，完全铺满屏幕
+              </p>
+            </div>
+            <MonochromeToggle
+              checked={fullscreenMode}
+              onChange={handleFullscreenToggle}
+              label="顶部全屏模式"
+            />
+          </div>
+        </section>
+
         {/* Card 0: Collapsible 壁纸设置 */}
         <section className="shrink-0 overflow-hidden rounded-[22px] border border-black/[0.05] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.025)]">
           <button

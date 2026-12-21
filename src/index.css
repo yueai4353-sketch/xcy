@@ -1,22 +1,28 @@
 @import "tailwindcss";
 
 @layer base {
+  /* 统一使用 100vh 确保无混用，不要再混用 100%/100dvh/fixed body */
+  html,
+  body,
+  #root,
+  .app-container,
+  .home-container {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    box-sizing: border-box !important;
+  }
+
   html,
   body,
   #root {
-    width: 100vw !important;
-    height: 100vh !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: hidden !important;
-    overscroll-behavior: none !important;
-    -webkit-overflow-scrolling: touch !important;
-    touch-action: pan-x pan-y !important;
-    box-sizing: border-box !important;
-    -webkit-text-size-adjust: 100% !important;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
     background-color: #ddeaf7;

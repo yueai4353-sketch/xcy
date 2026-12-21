@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {AppId} from './components/system/AppIcons';
 import {ArchivesApp} from './components/archives/ArchivesApp';
 import {ChatApp} from './components/chat/ChatApp';
@@ -26,6 +26,17 @@ export default function App() {
   const {prefs: themePrefs, updatePrefs: updateThemePrefs, activeFont} =
     useThemePreferences();
 
+  // 启动时读取 fullscreen-mode 设置并应用到 html
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('desktop_fullscreen_mode') === 'true') {
+        document.documentElement.classList.add('fullscreen-mode');
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const handleLock = () => {
     setActiveApp(null);
     setStage('lock');
@@ -37,9 +48,21 @@ export default function App() {
   };
 
   return (
-    <div className="studio-backdrop flex h-[100vh] w-[100vw] items-center justify-center overflow-hidden sm:p-4">
+    <div className="app-container relative w-full h-[100vh] flex justify-center overflow-hidden">
+      {/* Background Layer - 铺满且不加安全区边距 */}
       <div
-        className="relative h-full w-full overflow-hidden bg-[#d6e6f6] sm:h-[min(calc(100vh-32px),844px)] sm:w-[min(calc(100vw-32px),390px)] sm:rounded-[44px] sm:shadow-[0_24px_70px_-20px_rgba(92,126,172,0.38),0_0_0_1px_rgba(255,255,255,0.75)]"
+        className="absolute inset-0 z-0 pointer-events-none"
+        style={{
+          background: stage === 'home'
+            ? (themePrefs.wallpapers.find(w => w.id === themePrefs.activeWallpaperId)?.url
+              ? 'transparent'
+              : 'linear-gradient(135deg, #d6e6f6 0%, #c4dbf5 100%)')
+            : '#f3f3f3',
+        }}
+      />
+
+      <div
+        className="home-container relative z-10 w-full max-w-7xl h-full flex flex-col overflow-hidden sm:max-w-[390px]"
         style={{fontFamily: activeFont?.family}}
       >
         {stage === 'splash' && (
@@ -63,13 +86,13 @@ export default function App() {
         )}
 
         {stage === 'home' && activeApp === 'chat' && (
-          <div className="absolute inset-0 z-20">
+          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <ChatApp onClose={() => setActiveApp(null)} />
           </div>
         )}
 
         {stage === 'home' && activeApp === 'theme' && (
-          <div className="absolute inset-0 z-20">
+          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <ThemeApp
               prefs={themePrefs}
               onUpdatePrefs={updateThemePrefs}
@@ -79,25 +102,25 @@ export default function App() {
         )}
 
         {stage === 'home' && activeApp === 'profile' && (
-          <div className="absolute inset-0 z-20">
+          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <ArchivesApp onClose={() => setActiveApp(null)} />
           </div>
         )}
 
         {stage === 'home' && activeApp === 'preset' && (
-          <div className="absolute inset-0 z-20">
+          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <PresetApp onClose={() => setActiveApp(null)} />
           </div>
         )}
 
         {stage === 'home' && activeApp === 'worldbook' && (
-          <div className="absolute inset-0 z-20">
+          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <WorldbookApp onClose={() => setActiveApp(null)} />
           </div>
         )}
 
         {stage === 'home' && activeApp === 'settings' && (
-          <div className="absolute inset-0 z-20">
+          <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <SettingsApp
               onClose={() => setActiveApp(null)}
               onLock={handleLock}
@@ -114,7 +137,7 @@ export default function App() {
           activeApp !== 'preset' &&
           activeApp !== 'worldbook' &&
           activeApp !== 'settings' && (
-            <div className="absolute inset-0 z-20">
+            <div className="absolute inset-0 z-20 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
               <PlaceholderApp
                 appId={activeApp}
                 onClose={() => setActiveApp(null)}
