@@ -35,6 +35,7 @@ export interface WorldbookStoreData {
 }
 
 export const WORLDBOOK_STORAGE_KEY = 'mini-phone-worldbooks-v1';
+export const ATMOSPHERE_GROUP_ID = 'wb-group-atmosphere';
 
 const DB_NAME = 'mini-phone-db';
 const DB_VERSION = 1;
@@ -45,8 +46,21 @@ const EMPTY_STORE: WorldbookStoreData = {
   worldbooks: [],
 };
 
+const ATMOSPHERE_GROUP: WorldbookGroup = {
+  id: ATMOSPHERE_GROUP_ID,
+  name: '氛围',
+  createdAt: 0,
+};
+
+function ensureAtmosphereGroup(groups: WorldbookGroup[]): WorldbookGroup[] {
+  if (groups.some((g) => g.id === ATMOSPHERE_GROUP_ID)) return groups;
+  return [ATMOSPHERE_GROUP, ...groups];
+}
+
 function normalizeStore(raw: unknown): WorldbookStoreData {
-  if (!raw || typeof raw !== 'object') return EMPTY_STORE;
+  if (!raw || typeof raw !== 'object') {
+    return {groups: [ATMOSPHERE_GROUP], worldbooks: []};
+  }
   const candidate = raw as Partial<WorldbookStoreData>;
   const groups = Array.isArray(candidate.groups)
     ? candidate.groups.filter(
@@ -60,7 +74,7 @@ function normalizeStore(raw: unknown): WorldbookStoreData {
           Boolean(wb && typeof wb.id === 'string' && typeof wb.name === 'string'),
       )
     : [];
-  return {groups, worldbooks};
+  return {groups: ensureAtmosphereGroup(groups), worldbooks};
 }
 
 export function loadWorldbookStoreSync(): WorldbookStoreData {
@@ -166,6 +180,8 @@ export function parseImportedWorldbookJson(
       .map((item, idx): WorldbookEntry | null => {
         if (!item || typeof item !== 'object') return null;
         const rec = item as Record<string, unknown>;
+        
+        // Ensure robust parsing for keys, which can be 'keys', 'key', or comma-separated string
         const rawKeys = Array.isArray(rec.keys)
           ? rec.keys
           : Array.isArray(rec.key)
@@ -173,29 +189,33 @@ export function parseImportedWorldbookJson(
             : typeof rec.key === 'string'
               ? rec.key.split(/[,，]/)
               : [];
+              
         const keys = rawKeys
           .map((k) => String(k).trim())
           .filter(Boolean);
-        const content =
-          typeof rec.content === 'string' ? rec.content : '';
+          
+        const content = typeof rec.content === 'string' ? rec.content : '';
         const title =
           (typeof rec.title === 'string' && rec.title.trim()) ||
           (typeof rec.comment === 'string' && rec.comment.trim()) ||
           keys[0] ||
           `条目 ${idx + 1}`;
+          
         const constant = Boolean(rec.constant || rec.triggerMode === 'constant');
-        const disabled =
-          rec.disable === true || rec.enabled === false;
+        const disabled = rec.disable === true || rec.enabled === false;
+        
         const appScope: WorldbookAppScope =
           rec.appScope === 'wechat' || rec.appScope === 'xiaohongshu'
             ? rec.appScope
             : 'all';
+            
         const order =
           typeof rec.order === 'number'
             ? rec.order
             : typeof rec.insertion_order === 'number'
               ? rec.insertion_order
               : idx + 1;
+              
         const position =
           rec.position === 'after_char' || rec.position === 1
             ? 'after_char'
@@ -240,7 +260,45 @@ export function parseImportedWorldbookJson(
 }
 
 /**
+ * Collects all active Worldbook entry contents (constant + keyword-matched),
+ * ignoring position. Used by the unified worldbook injection point.
+ */
+export function collectAllActiveWorldbookContent(
+  app: Exclude<WorldbookAppScope, 'all'>,
+  contextText = '',
+  boundWorldbookIds?: string[],
+): string {
+  if (!boundWorldbookIds || boundWorldbookIds.length === 0) return '';
+  const store = loadWorldbookStoreSync();
+  const haystack = contextText.toLowerCase();
+  const matched: WorldbookEntry[] = [];
+  const boundSet = new Set(boundWorldbookIds);
+
+  for (const wb of store.worldbooks) {
+    if (!boundSet.has(wb.id)) continue;
+    for (const entry of wb.entries) {
+      if (!entry.enabled) continue;
+      if (entry.appScope !== 'all' && entry.appScope !== app) continue;
+
+      if (entry.triggerMode === 'constant') {
+        matched.push(entry);
+      } else if (entry.keys.length > 0 && haystack) {
+        const hit = entry.keys.some((k) => haystack.includes(k.toLowerCase()));
+        if (hit) matched.push(entry);
+      }
+    }
+  }
+
+  matched.sort((a, b) => a.order - b.order);
+  return matched
+    .map((e) => e.content.trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/**
  * Collects active Worldbook entry contents matching the active app & optional text/history.
+ * Kept for backward compatibility with old before/after split presets.
  */
 export function collectActiveWorldbookContent(
   app: Exclude<WorldbookAppScope, 'all'>,
@@ -248,16 +306,14 @@ export function collectActiveWorldbookContent(
   position: 'before_char' | 'after_char' = 'before_char',
   boundWorldbookIds?: string[],
 ): string {
+  if (!boundWorldbookIds || boundWorldbookIds.length === 0) return '';
   const store = loadWorldbookStoreSync();
   const haystack = contextText.toLowerCase();
   const matched: WorldbookEntry[] = [];
-  const boundSet =
-    boundWorldbookIds && boundWorldbookIds.length > 0
-      ? new Set(boundWorldbookIds)
-      : null;
+  const boundSet = new Set(boundWorldbookIds);
 
   for (const wb of store.worldbooks) {
-    if (boundSet ? !boundSet.has(wb.id) : !wb.enabled) continue;
+    if (!boundSet.has(wb.id)) continue;
     for (const entry of wb.entries) {
       if (!entry.enabled) continue;
       if (entry.position !== position) continue;
@@ -278,3 +334,42 @@ export function collectActiveWorldbookContent(
     .filter(Boolean)
     .join('\n\n');
 }
+
+/**
+ * Collects content from worldbooks in the "氛围" group only.
+ * Only worldbooks that are in boundWorldbookIds (if provided) are considered.
+ */
+export function collectAtmosphereContent(
+  app: Exclude<WorldbookAppScope, 'all'>,
+  contextText = '',
+  boundWorldbookIds?: string[],
+): string {
+  if (!boundWorldbookIds || boundWorldbookIds.length === 0) return '';
+  const store = loadWorldbookStoreSync();
+  const haystack = contextText.toLowerCase();
+  const matched: WorldbookEntry[] = [];
+  const boundSet = new Set(boundWorldbookIds);
+
+  for (const wb of store.worldbooks) {
+    if (wb.groupId !== ATMOSPHERE_GROUP_ID) continue;
+    if (!boundSet.has(wb.id)) continue;
+    for (const entry of wb.entries) {
+      if (!entry.enabled) continue;
+      if (entry.appScope !== 'all' && entry.appScope !== app) continue;
+
+      if (entry.triggerMode === 'constant') {
+        matched.push(entry);
+      } else if (entry.keys.length > 0 && haystack) {
+        const hit = entry.keys.some((k) => haystack.includes(k.toLowerCase()));
+        if (hit) matched.push(entry);
+      }
+    }
+  }
+
+  matched.sort((a, b) => a.order - b.order);
+  return matched
+    .map((e) => e.content.trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+

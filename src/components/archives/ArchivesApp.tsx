@@ -73,6 +73,7 @@ interface ArchiveCharacter {
 interface ArchiveWorld {
   id: string;
   name: string;
+  description?: string;
   characters: ArchiveCharacter[];
 }
 
@@ -133,6 +134,8 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
   const [renameValue, setRenameValue] = useState('');
 
   const [showCaseFileModal, setShowCaseFileModal] = useState(false);
+  const [caseFileWorldId, setCaseFileWorldId] = useState<string | null>(null);
+  const [caseFileDesc, setCaseFileDesc] = useState('');
 
   // Format selector (图一) -> Character archive editor (图二 & 图三)
   const [showFormatModal, setShowFormatModal] = useState(false);
@@ -760,6 +763,8 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
                 type="button"
                 onClick={() => {
                   if (world.id === 'default-world' && isActive) {
+                    setCaseFileWorldId(world.id);
+                    setCaseFileDesc(world.description || '');
                     setShowCaseFileModal(true);
                   } else {
                     setActiveWorldId(world.id);
@@ -783,17 +788,11 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
                 <button
                   type="button"
                   onClick={() => {
-                    if (world.id === 'default-world') {
-                      setShowCaseFileModal(true);
-                    } else {
-                      handleStartRename(world);
-                    }
+                    setCaseFileWorldId(world.id);
+                    setCaseFileDesc(world.description || '');
+                    setShowCaseFileModal(true);
                   }}
-                  aria-label={
-                    world.id === 'default-world'
-                      ? '查看默认世界信息'
-                      : '重命名当前世界'
-                  }
+                  aria-label="编辑世界信息"
                   className="ml-0.5 flex h-[20px] w-[20px] items-center justify-center rounded-full text-white/75 transition hover:text-white"
                 >
                   <Pencil className="h-[12px] w-[12px]" strokeWidth={2} />
@@ -1113,8 +1112,11 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
         </div>
       )}
 
-      {/* Default World CASE FILE Shell Modal */}
-      {showCaseFileModal && (
+      {/* World CASE FILE Modal */}
+      {showCaseFileModal && caseFileWorldId && (() => {
+        const targetWorld = worlds.find((w) => w.id === caseFileWorldId);
+        const isDefault = caseFileWorldId === 'default-world';
+        return (
         <div
           className="absolute inset-0 z-40 flex items-center justify-center bg-black/40 p-5"
           onClick={() => setShowCaseFileModal(false)}
@@ -1129,32 +1131,53 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
 
             <div className="mt-5">
               <label
-                htmlFor="default-world-name"
+                htmlFor="case-file-world-name"
                 className="block text-[calc(13.5px*var(--os-font-scale,1))] font-semibold text-[#1c1c1e]"
               >
                 卷宗名称
               </label>
-              <input
-                id="default-world-name"
-                type="text"
-                readOnly
-                value="默认世界"
-                className="mt-2.5 w-full rounded-[4px] bg-[#f4f4f6] px-3.5 py-3 text-[calc(15px*var(--os-font-scale,1))] text-[#6d6e75] focus:outline-none"
-              />
-              <p className="mt-2 text-[calc(12.5px*var(--os-font-scale,1))] leading-[1.45] text-[#8a8b92]">
-                默认世界不可改名或删除，删除其他世界时角色会回到这里。
-              </p>
+              {isDefault ? (
+                <>
+                  <input
+                    id="case-file-world-name"
+                    type="text"
+                    readOnly
+                    value="默认世界"
+                    className="mt-2.5 w-full rounded-[4px] bg-[#f4f4f6] px-3.5 py-3 text-[calc(15px*var(--os-font-scale,1))] text-[#6d6e75] focus:outline-none"
+                  />
+                  <p className="mt-2 text-[calc(12.5px*var(--os-font-scale,1))] leading-[1.45] text-[#8a8b92]">
+                    默认世界不可改名或删除，删除其他世界时角色会回到这里。
+                  </p>
+                </>
+              ) : (
+                <input
+                  id="case-file-world-name"
+                  type="text"
+                  value={targetWorld?.name || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateWorlds((prev) =>
+                      prev.map((w) =>
+                        w.id === caseFileWorldId ? {...w, name: val} : w,
+                      ),
+                    );
+                  }}
+                  className="mt-2.5 w-full rounded-[4px] bg-[#f4f4f6] px-3.5 py-3 text-[calc(15px*var(--os-font-scale,1))] text-[#1c1c1e] focus:outline-none"
+                />
+              )}
             </div>
 
             <div className="mt-5">
               <label
-                htmlFor="default-world-desc"
+                htmlFor="case-file-world-desc"
                 className="block text-[calc(13.5px*var(--os-font-scale,1))] font-semibold text-[#1c1c1e]"
               >
                 世界观描述（会注入该世界所有角色的上下文）
               </label>
               <textarea
-                id="default-world-desc"
+                id="case-file-world-desc"
+                value={caseFileDesc}
+                onChange={(e) => setCaseFileDesc(e.target.value)}
                 placeholder="写下这个世界的背景、时代、阵营边界、共同常识或角色互动前提..."
                 className="mt-2.5 h-[126px] w-full resize-none rounded-[4px] bg-[#f4f4f6] px-3.5 py-3 text-[calc(14.5px*var(--os-font-scale,1))] leading-[1.55] text-[#1c1c1e] placeholder-[#8e8f96] focus:outline-none"
               />
@@ -1163,7 +1186,16 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
             <div className="mt-6 flex justify-end">
               <button
                 type="button"
-                onClick={() => setShowCaseFileModal(false)}
+                onClick={() => {
+                  updateWorlds((prev) =>
+                    prev.map((w) =>
+                      w.id === caseFileWorldId
+                        ? {...w, description: caseFileDesc}
+                        : w,
+                    ),
+                  );
+                  setShowCaseFileModal(false);
+                }}
                 className="rounded-[4px] bg-[#1a1a1c] px-6 py-2.5 text-[calc(14px*var(--os-font-scale,1))] font-medium text-white transition hover:bg-[#2c2c2f] active:scale-[0.98]"
               >
                 完成
@@ -1171,7 +1203,8 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* User Identity Menu Bottom Sheet (matches IMG_6147) */}
       {userSheetMode === 'menu' && (

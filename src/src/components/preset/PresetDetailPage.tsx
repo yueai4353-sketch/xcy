@@ -78,6 +78,20 @@ export const INJECT_MODE_LABELS: Record<PromptInjectMode, string> = {
 export function createDefaultPromptEntries(): PromptEntryItem[] {
   return [
     {
+      id: 'entry-chat-output-format',
+      title: '聊天输出格式',
+      category: 'chat',
+      categoryLabel: '聊天 · 文字',
+      role: 'system',
+      injectMode: 'follow_order',
+      appScope: 'wechat',
+      modality: 'online',
+      depth: 0,
+      enabled: true,
+      content:
+        '【格式】\n可发多条消息，每条消息之间用一个【空行】分隔\n\n## 富媒体指令（可选）\n【逻辑】\n除了纯文本消息外，你可以使用以下方括号标记发送富媒体动作。每个标记必须用空行与其他内容分隔。仅限以下标记，禁止自创任何其他方括号指令。\n\n### 发红包\n【格式】[红包:金额:留言]\n\n### 转账\n【格式】[转账:金额:留言]',
+    },
+    {
       id: 'entry-wechat-immerse',
       title: '微信体沉浸指令',
       category: 'chat',
@@ -104,11 +118,11 @@ export function createDefaultPromptEntries(): PromptEntryItem[] {
       isMarker: true,
       enabled: true,
       content:
-        '当前用户身份信息：姓名 {{user.name}}，微信昵称 {{user.nickname}}，性别 {{user.gender}}，简介 {{user.bio}}，自定义设定 {{user.customSettings}}。',
+        '[用户人设]\n姓名：{{user.name}}\n微信昵称：{{user.nickname}}\n性别：{{user.gender}}\n年龄：{{user.age}}\n职业：{{user.occupation}}\n个性签名：{{user.signature}}\n手机号：{{user.phone}}\n微信号：{{user.wechatId}}\n简介：{{user.bio}}\n自定义设定：{{user.customSettings}}',
     },
     {
-      id: 'entry-worldbook-before',
-      title: '世界书（角色前）',
+      id: 'entry-worldbook',
+      title: '世界书',
       category: 'marker',
       categoryLabel: 'Marker',
       role: 'system',
@@ -118,7 +132,7 @@ export function createDefaultPromptEntries(): PromptEntryItem[] {
       depth: 0,
       isMarker: true,
       enabled: true,
-      content: '在角色设定之前注入当前世界的共同背景、时代设定与规则常识。',
+      content: '',
     },
     {
       id: 'entry-char-desc',
@@ -133,21 +147,7 @@ export function createDefaultPromptEntries(): PromptEntryItem[] {
       isMarker: true,
       enabled: true,
       content:
-        '当前角色档案：姓名 {{char.name}}，微信名称 {{char.wechatName}}，标签 {{char.tags}}，人设背景 {{char.bio}}，性格特征 {{char.personality}}。',
-    },
-    {
-      id: 'entry-worldbook-after',
-      title: '世界书（角色后）',
-      category: 'marker',
-      categoryLabel: 'Marker',
-      role: 'system',
-      injectMode: 'follow_order',
-      appScope: 'all',
-      modality: 'all',
-      depth: 0,
-      isMarker: true,
-      enabled: true,
-      content: '在角色设定之后补充关系细节与近期互动约束。',
+        '[角色档案]\n姓名：{{char.name}}\n微信名称：{{char.wechatName}}\n微信号：{{char.wechatId}}\n标签：{{char.tags}}\n时区：{{char.timezone}}\n一句话简介：{{char.briefPersona}}\n人设背景：{{char.persona}}\n性格特征：{{char.personality}}\n自定义设定：{{char.customSettings}}',
     },
     {
       id: 'entry-style-guard',

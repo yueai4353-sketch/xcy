@@ -19,6 +19,24 @@ export interface ConversationSettings {
   userPov?: 'first' | 'second' | 'third';
   minWordCount?: number | null;
   dynamicSignatureEnabled?: boolean;
+  // Generation parameters override
+  temperature?: number;
+  maxTokens?: number;
+  contextTurns?: number;
+  // AI Memory
+  memoryMessageCount?: number;
+  autoSummarize?: boolean;
+  autoSummarizeTrigger?: number;
+  memoryInjectionCount?: number;
+  // Chat font & color
+  bubbleFontSize?: number;
+  bubbleFontColor?: string;
+  aiNarrationFontSize?: number;
+  aiNarrationFontColor?: string;
+  userNarrationFontSize?: number;
+  userNarrationFontColor?: string;
+  actionDescFontSize?: number;
+  actionDescFontColor?: string;
 }
 
 export interface StoredPresetSummary {
@@ -171,7 +189,7 @@ export const ChatSettingsPage: React.FC<ChatSettingsPageProps> = ({
       </header>
 
       {/* Scrollable Body */}
-      <main className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-10 pt-2">
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-10 pt-2 custom-scrollbar">
         {/* Contact Card */}
         <section className="flex items-center gap-3.5 rounded-[24px] bg-white p-4 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
           {contactAvatar ? (
@@ -253,6 +271,21 @@ export const ChatSettingsPage: React.FC<ChatSettingsPageProps> = ({
               checked={Boolean(settings.muted)}
               label="消息免打扰"
               onToggle={() => onUpdateSettings({muted: !settings.muted})}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0 flex-1">
+              <span className="text-[calc(15px*var(--os-font-scale,1))] font-medium text-[#1c1c1e]">
+                心声卡片
+              </span>
+              <div className="mt-0.5 text-[calc(12px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                开启后角色回复附带内心想法
+              </div>
+            </div>
+            <ToggleSwitch
+              checked={settings.innerVoiceEnabled !== false}
+              label="心声卡片"
+              onToggle={() => onUpdateSettings({innerVoiceEnabled: !(settings.innerVoiceEnabled !== false)})}
             />
           </div>
         </section>

@@ -14,6 +14,7 @@ import {PlaceholderApp} from './components/system/PlaceholderApp';
 import {PresetApp} from './components/preset/PresetApp';
 import {SettingsApp} from './components/settings/SettingsApp';
 import {SplashScreen} from './components/system/SplashScreen';
+import {FloatingPromptViewerBall} from './components/system/FloatingPromptViewerBall';
 import {ThemeApp} from './components/theme/ThemeApp';
 import {WorldbookApp} from './components/worldbook/WorldbookApp';
 import {useThemePreferences} from './hooks/useThemePreferences';
@@ -23,6 +24,15 @@ type ScreenStage = 'splash' | 'lock' | 'home';
 export default function App() {
   const [stage, setStage] = useState<ScreenStage>('splash');
   const [activeApp, setActiveApp] = useState<AppId | null>(null);
+  const [promptViewerEnabled, setPromptViewerEnabled] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('mini-phone-system-settings-v1');
+      if (!raw) return false;
+      return Boolean(JSON.parse(raw).promptViewerEnabled);
+    } catch {
+      return false;
+    }
+  });
   const {prefs: themePrefs, updatePrefs: updateThemePrefs, activeFont} =
     useThemePreferences();
 
@@ -35,6 +45,25 @@ export default function App() {
     } catch {
       // ignore
     }
+  }, []);
+
+  useEffect(() => {
+    const syncPromptViewer = () => {
+      try {
+        const raw = localStorage.getItem('mini-phone-system-settings-v1');
+        if (raw) {
+          setPromptViewerEnabled(Boolean(JSON.parse(raw).promptViewerEnabled));
+        }
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('mini-phone:system-settings-updated', syncPromptViewer);
+    window.addEventListener('storage', syncPromptViewer);
+    return () => {
+      window.removeEventListener('mini-phone:system-settings-updated', syncPromptViewer);
+      window.removeEventListener('storage', syncPromptViewer);
+    };
   }, []);
 
   const handleLock = () => {
@@ -149,6 +178,7 @@ export default function App() {
       </div>
 
       <OfflineBanner />
+      {stage === 'home' && promptViewerEnabled && <FloatingPromptViewerBall />}
     </div>
   );
 }

@@ -98,9 +98,25 @@ function loadPresetStore(): PresetStore {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PresetStore>;
       if (Array.isArray(parsed.presets) && parsed.presets.length > 0) {
+        // 补齐/同步“默认预设”中缺失的新内置条目
+        const defaultEntries = createDefaultPromptEntries();
+        const updatedPresets = parsed.presets.map((p) => {
+          if (p.id === 'preset-default') {
+            const existingIds = new Set((p.entries || []).map((e) => e.id));
+            const missingEntries = defaultEntries.filter((e) => !existingIds.has(e.id));
+            if (missingEntries.length > 0) {
+              return {
+                ...p,
+                entries: [...(p.entries || []), ...missingEntries],
+              };
+            }
+          }
+          return p;
+        });
+
         return {
           activePresetId: parsed.activePresetId || parsed.presets[0].id,
-          presets: parsed.presets,
+          presets: updatedPresets,
         };
       }
     }

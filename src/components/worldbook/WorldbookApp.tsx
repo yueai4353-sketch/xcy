@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ATMOSPHERE_GROUP_ID,
   loadWorldbookStoreAsync,
   loadWorldbookStoreSync,
   parseImportedWorldbookJson,
@@ -162,6 +163,7 @@ export const WorldbookApp: React.FC<WorldbookAppProps> = ({onClose}) => {
   };
 
   const handleDeleteGroup = (groupId: string) => {
+    if (groupId === ATMOSPHERE_GROUP_ID) return;
     commitStore({
       groups: store.groups.filter((g) => g.id !== groupId),
       worldbooks: store.worldbooks.map((wb) =>

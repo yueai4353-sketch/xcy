@@ -5,7 +5,7 @@ import type {
   PromptEntryRole,
   PromptModality,
 } from '../components/preset/PresetDetailPage';
-import {collectActiveWorldbookContent} from './worldbookStorage';
+import {collectActiveWorldbookContent, collectAllActiveWorldbookContent, collectAtmosphereContent} from './worldbookStorage';
 
 export interface AssembledPromptMessage {
   id: string;
@@ -22,6 +22,7 @@ export interface BuildPromptOptions {
   modality: Exclude<PromptModality, 'all'>;
   userVars?: Record<string, string | undefined>;
   charVars?: Record<string, string | undefined>;
+  settingsVars?: Record<string, string | undefined>;
   worldDescription?: string;
   boundWorldbookIds?: string[];
   chatHistory?: Array<{role: 'user' | 'assistant'; content: string}>;
@@ -31,16 +32,20 @@ function resolvePlaceholders(
   text: string,
   userVars: Record<string, string | undefined> = {},
   charVars: Record<string, string | undefined> = {},
+  settingsVars: Record<string, string | undefined> = {},
 ): string {
   return text
     .replace(/\{\{user\.([a-zA-Z0-9_]+)\}\}/g, (_, key: string) => {
-      return userVars[key]?.trim() || `{{user.${key}}}`;
+      return userVars[key]?.trim() || '';
     })
     .replace(/\{\{char\.([a-zA-Z0-9_]+)\}\}/g, (_, key: string) => {
-      return charVars[key]?.trim() || `{{char.${key}}}`;
+      return charVars[key]?.trim() || '';
     })
-    .replace(/\{\{user\}\}/g, userVars.name?.trim() || 'User')
-    .replace(/\{\{char\}\}/g, charVars.name?.trim() || 'Char');
+    .replace(/\{\{settings\.([a-zA-Z0-9_]+)\}\}/g, (_, key: string) => {
+      return settingsVars[key]?.trim() || '';
+    })
+    .replace(/\{\{user\}\}/g, userVars.name?.trim() || '')
+    .replace(/\{\{char\}\}/g, charVars.name?.trim() || '');
 }
 
 export function isEntryActiveForContext(
@@ -68,6 +73,7 @@ export function buildPresetPromptMessages({
   modality,
   userVars = {},
   charVars = {},
+  settingsVars = {},
   worldDescription,
   boundWorldbookIds,
   chatHistory = [],
@@ -85,6 +91,20 @@ export function buildPresetPromptMessages({
   }> = [];
 
   const historyContext = chatHistory.map((m) => m.content).join('\n');
+
+  // 统一收集世界书内容（常驻 + 关键词触发，不区分 position）
+  const worldbookText = collectAllActiveWorldbookContent(
+    app,
+    historyContext,
+    boundWorldbookIds,
+  );
+  // 收集"氛围"分组下的世界书内容
+  const atmosphereText = collectAtmosphereContent(
+    app,
+    historyContext,
+    boundWorldbookIds,
+  );
+  // 兼容旧的 before/after 拆分（如果用户手动保留了旧条目）
   const worldBeforeText = collectActiveWorldbookContent(
     app,
     historyContext,
@@ -99,13 +119,24 @@ export function buildPresetPromptMessages({
   );
 
   for (const entry of activeEntries) {
-    let resolvedContent = resolvePlaceholders(entry.content, userVars, charVars);
+    let resolvedContent = resolvePlaceholders(entry.content, userVars, charVars, settingsVars);
 
-    if (entry.id === 'entry-worldbook-before') {
+    if (entry.id === 'entry-world-desc') {
+      // 世界观描述：注入角色所属世界的 description
+      resolvedContent = worldDescription?.trim() || '';
+    } else if (entry.id === 'entry-atmosphere') {
+      // 氛围：只注入氛围分组下绑定的世界书内容
+      resolvedContent = atmosphereText;
+    } else if (entry.id === 'entry-worldbook') {
+      // 统一世界书注入点：直接注入所有命中的世界书条目内容
+      resolvedContent = worldbookText;
+    } else if (entry.id === 'entry-worldbook-before') {
+      // 兼容旧预设
       const chunks = [resolvedContent, worldDescription?.trim(), worldBeforeText]
         .filter((s): s is string => Boolean(s && s.trim()));
       resolvedContent = chunks.join('\n\n');
     } else if (entry.id === 'entry-worldbook-after' && worldAfterText) {
+      // 兼容旧预设
       resolvedContent = `${resolvedContent}\n\n${worldAfterText}`;
     }
 
@@ -173,4 +204,22 @@ export function resolveConversationPresetConfig(settings?: {
     modality: 'online',
     presetId: settings?.onlinePresetId,
   };
+}
+
+export function loadFullPresetById(presetId?: string): PresetDetailData | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem('mini-phone-preset-v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      activePresetId?: string;
+      presets?: PresetDetailData[];
+    };
+    const presets = Array.isArray(parsed.presets) ? parsed.presets : [];
+    if (presets.length === 0) return null;
+    const targetId = presetId || parsed.activePresetId;
+    return presets.find((p) => p.id === targetId) || presets[0];
+  } catch {
+    return null;
+  }
 }

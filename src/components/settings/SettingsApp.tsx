@@ -58,6 +58,7 @@ interface SystemSettingsState {
   soundEnabled: boolean;
   hideLockDetails: boolean;
   localOnlyMode: boolean;
+  promptViewerEnabled?: boolean;
 }
 
 const SETTINGS_STORAGE_KEY = 'mini-phone-system-settings-v1';
@@ -72,6 +73,7 @@ const DEFAULT_SETTINGS: SystemSettingsState = {
   soundEnabled: true,
   hideLockDetails: false,
   localOnlyMode: true,
+  promptViewerEnabled: false,
 };
 
 function loadSystemSettings(): SystemSettingsState {
@@ -190,6 +192,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
       const next = {...prev, ...patch};
       try {
         window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+        window.dispatchEvent(new CustomEvent('mini-phone:system-settings-updated'));
       } catch {
         // Ignore storage errors
       }
@@ -744,52 +747,46 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                     />
                   </div>
 
-                  {/* Default Model */}
-                  <div>
-                    <label
-                      htmlFor="api-cfg-model"
-                      className="block text-[calc(12.5px*var(--os-font-scale,1))] font-medium text-[#6e6f75]"
-                    >
-                      默认模型 (Default Model)
-                    </label>
-                    <input
-                      id="api-cfg-model"
-                      type="text"
-                      value={editingScheme.model}
-                      onChange={(e) =>
-                        setEditingScheme({
-                          ...editingScheme,
-                          model: e.target.value,
-                        })
-                      }
-                      placeholder="gpt-4o"
-                      className="mt-1.5 h-[46px] w-full rounded-[14px] bg-[#efeff2] px-3.5 text-[calc(15px*var(--os-font-scale,1))] text-[#111113] placeholder-[#a0a1a7] focus:outline-none"
-                    />
-
-                    {fetchedModels.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {fetchedModels.map((modelName) => (
-                          <button
-                            key={modelName}
-                            type="button"
-                            onClick={() =>
-                              setEditingScheme({
-                                ...editingScheme,
-                                model: modelName,
-                              })
-                            }
-                            className={`rounded-full px-3 py-1 text-[calc(12px*var(--os-font-scale,1))] font-medium transition ${
-                              editingScheme.model === modelName
-                                ? 'bg-[#1c1c1e] text-white'
-                                : 'bg-[#efeff2] text-[#4a4b50]'
-                            }`}
-                          >
-                            {modelName}
-                          </button>
-                        ))}
+                    {/* Default Model Select instead of input */}
+                    <div>
+                      <label
+                        htmlFor="api-cfg-model"
+                        className="block text-[calc(12.5px*var(--os-font-scale,1))] font-medium text-[#6e6f75]"
+                      >
+                        选择模型 (Select Model)
+                      </label>
+                      <div className="relative mt-1.5">
+                        <select
+                          id="api-cfg-model"
+                          value={editingScheme.model}
+                          onChange={(e) =>
+                            setEditingScheme({
+                              ...editingScheme,
+                              model: e.target.value,
+                            })
+                          }
+                          className="h-[46px] w-full appearance-none rounded-[14px] bg-[#efeff2] pl-3.5 pr-9 text-[calc(15px*var(--os-font-scale,1))] text-[#111113] focus:outline-none"
+                        >
+                          <option value={editingScheme.model}>
+                            {editingScheme.model || '未选择'}
+                          </option>
+                          {fetchedModels
+                            .filter((m) => m !== editingScheme.model)
+                            .map((modelName) => (
+                              <option key={modelName} value={modelName}>
+                                {modelName}
+                              </option>
+                            ))}
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6e6f75]" />
                       </div>
-                    )}
-                  </div>
+                      
+                      {fetchedModels.length === 0 && (
+                        <div className="mt-2 text-[calc(12px*var(--os-font-scale,1))] text-[#8e8e93]">
+                          请先填写 API Key 并点击拉取模型列表，拉取成功后自动加载可用模型
+                        </div>
+                      )}
+                    </div>
 
                   {/* Fetch Models & Test Connection Buttons */}
                   <div className="mt-1 grid grid-cols-2 gap-3">
@@ -1091,6 +1088,50 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               onChange={(next) => updateSettings({localOnlyMode: next})}
               label="数据仅保存在本地设备"
             />
+          </div>
+
+          <div className="rounded-[22px] bg-[#f2f2f4] px-4 py-3.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[calc(15px*var(--os-font-scale,1))] font-medium text-[#111113]">
+                  提示词查看器悬浮球
+                </div>
+                <div className="mt-0.5 text-[calc(12px*var(--os-font-scale,1))] text-[#8e8e93]">
+                  开启后在桌面生成可拖拽悬浮球，点击可查看 AI 返回内容
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={Boolean(settings.promptViewerEnabled)}
+                onChange={(next) => updateSettings({promptViewerEnabled: next})}
+                label="提示词查看器悬浮球"
+              />
+            </div>
+
+            {settings.promptViewerEnabled && (
+              <div className="mt-3 flex items-center justify-between border-t border-black/[0.05] pt-3">
+                <span className="text-[calc(13.5px*var(--os-font-scale,1))] text-[#4a4c52]">
+                  悬浮球位置
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem(
+                        'mini-phone-floating-ball-pos',
+                        JSON.stringify({x: 50, y: 50}),
+                      );
+                    } catch {
+                      // ignore
+                    }
+                    window.dispatchEvent(new CustomEvent('mini-phone:reset-floating-ball-pos'));
+                    showToast('已重置悬浮球到页面中央');
+                  }}
+                  className="rounded-full bg-white px-3.5 py-1.5 text-[calc(12.5px*var(--os-font-scale,1))] font-medium text-[#111113] shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition active:scale-95"
+                >
+                  重置到中央
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

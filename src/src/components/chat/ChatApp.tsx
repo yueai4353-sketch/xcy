@@ -69,6 +69,11 @@ interface StoredArchiveChar {
   wechatId?: string;
   avatar?: string;
   bio?: string;
+  tags?: string[];
+  personality?: string;
+  persona?: string;
+  briefPersona?: string;
+  customSettings?: string;
 }
 
 interface StoredArchiveWorld {

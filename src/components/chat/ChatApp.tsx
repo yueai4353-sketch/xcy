@@ -27,6 +27,41 @@ import {
 } from './WalletPage';
 import {loadWorldsAsync, loadWorldsSync} from '../../utils/archiveStorage';
 import {
+  callChatCompletion,
+  loadApiConfigAsync,
+  loadApiConfigSync,
+  type ChatCompletionMessage,
+  type ChatMessageContentPart,
+} from '../../utils/apiConfigStorage';
+import {removeBubbleFromMessage, parseMindCard} from '../../utils/bubbleParser';
+import {appendPromptViewerLog} from '../../utils/promptViewerStorage';
+import {
+  buildPresetPromptMessages,
+  loadFullPresetById,
+  resolveConversationPresetConfig,
+} from '../../utils/presetPromptBuilder';
+
+const POV_LABELS: Record<string, string> = {
+  first: '第一人称',
+  second: '第二人称',
+  third: '第三人称',
+};
+
+function buildSettingsVars(s: ConversationSettings): Record<string, string> {
+  return {
+    offlineWriteMode: s.offlineWriteMode === 'char_only' ? '仅写 Char' : '双方续写',
+    charPov: POV_LABELS[s.charPov ?? 'third'] || '第三人称',
+    userPov: POV_LABELS[s.userPov ?? 'second'] || '第二人称',
+    minWordCount: s.minWordCount != null ? String(s.minWordCount) : '自由发挥',
+  };
+}
+import {
+  CharacterEditor,
+  CharacterEditorData,
+  formatTodayDate,
+  generateWechatNumber,
+} from '../archives/CharacterEditor';
+import {
   ChatSettingsPage,
   ConversationSettings,
   loadAllChatSettings,
@@ -69,15 +104,64 @@ interface StoredArchiveChar {
   wechatId?: string;
   avatar?: string;
   bio?: string;
+  tags?: string[];
+  timezone?: string;
+  personality?: string;
+  persona?: string;
+  briefPersona?: string;
+  customSettings?: string;
 }
 
 interface StoredArchiveWorld {
   id: string;
   name: string;
+  description?: string;
   characters: StoredArchiveChar[];
 }
 
 const WECHAT_FRIENDS_KEY = 'mini-phone-wechat-friends-v1';
+const XIAOYOU_ARCHIVE_KEY = 'mini-phone-xiaoyou-archive-v1';
+
+function createDefaultXiaoyouArchive(): CharacterEditorData {
+  return {
+    id: 'xiaoyou',
+    codeId: 'XY-0001',
+    name: '小柚',
+    wechatName: '小柚',
+    avatar: '/assets/avatars/xiaoyou.svg',
+    wechatId: generateWechatNumber(),
+    updatedAt: formatTodayDate(),
+    tags: ['助理', '陪伴'],
+    timezone: '系统',
+    photoRatio: '1:1',
+    cardSize: '中',
+    persona: '',
+    personality: '',
+    briefPersona: '您的助理',
+  };
+}
+
+function loadXiaoyouArchive(): CharacterEditorData {
+  try {
+    const raw = window.localStorage.getItem(XIAOYOU_ARCHIVE_KEY);
+    if (!raw) return createDefaultXiaoyouArchive();
+    const parsed = JSON.parse(raw) as Partial<CharacterEditorData>;
+    return {
+      ...createDefaultXiaoyouArchive(),
+      ...parsed,
+    };
+  } catch {
+    return createDefaultXiaoyouArchive();
+  }
+}
+
+function saveXiaoyouArchive(data: CharacterEditorData): void {
+  try {
+    window.localStorage.setItem(XIAOYOU_ARCHIVE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function extractCharsFromWorlds(
   worlds: StoredArchiveWorld[] | null,
@@ -108,14 +192,12 @@ function loadSavedAddedFriends(): Conversation[] {
 
 function saveAddedFriends(conversations: Conversation[]): void {
   try {
-    const addedOnly = conversations
-      .filter((c) => Boolean(c.linkedCharId))
-      .map((c) => ({
-        ...c,
-        avatar:
-          c.avatar && !c.avatar.startsWith('data:') ? c.avatar : '',
-      }));
-    window.localStorage.setItem(WECHAT_FRIENDS_KEY, JSON.stringify(addedOnly));
+    const toSave = conversations.map((c) => ({
+      ...c,
+      avatar:
+        c.avatar && !c.avatar.startsWith('data:') ? c.avatar : '',
+    }));
+    window.localStorage.setItem(WECHAT_FRIENDS_KEY, JSON.stringify(toSave));
   } catch {
     // Ignore storage errors
   }
@@ -191,6 +273,9 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   const [archiveChars, setArchiveChars] = useState<StoredArchiveChar[]>(() =>
     extractCharsFromWorlds(loadWorldsSync<StoredArchiveWorld>()),
   );
+  const [archiveWorlds, setArchiveWorlds] = useState<StoredArchiveWorld[]>(
+    () => loadWorldsSync<StoredArchiveWorld>() ?? [],
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showChatSettings, setShowChatSettings] = useState(false);
   const [chatSettingsMap, setChatSettingsMap] = useState<
@@ -207,6 +292,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   const [showUserProfilePage, setShowUserProfilePage] = useState(false);
   const [wallet, setWallet] = useState<WalletState>(() => loadWalletState());
   const [showWalletPage, setShowWalletPage] = useState(false);
+  const [xiaoyouArchive, setXiaoyouArchive] = useState<CharacterEditorData>(() =>
+    loadXiaoyouArchive(),
+  );
+  const [showXiaoyouEditor, setShowXiaoyouEditor] = useState(false);
+  const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -220,6 +310,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     void loadWorldsAsync<StoredArchiveWorld>().then((worlds) => {
       if (!cancelled) {
         setArchiveChars(extractCharsFromWorlds(worlds));
+        setArchiveWorlds(worlds ?? []);
       }
     });
     return () => {
@@ -233,6 +324,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       void loadWorldsAsync<StoredArchiveWorld>().then((worlds) => {
         if (!cancelled) {
           setArchiveChars(extractCharsFromWorlds(worlds));
+          setArchiveWorlds(worlds ?? []);
         }
       });
       return () => {
@@ -284,6 +376,20 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     return map;
   }, [archiveChars]);
 
+  // 根据角色 ID 查找其所属世界的 description
+  const charWorldDescMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const world of archiveWorlds) {
+      if (!world.description?.trim()) continue;
+      for (const c of world.characters) {
+        if (c && c.id) {
+          map.set(c.id, world.description.trim());
+        }
+      }
+    }
+    return map;
+  }, [archiveWorlds]);
+
   const resolvedConversations = useMemo(
     () =>
       conversations.map((conv) => {
@@ -291,6 +397,28 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
         const linked = conv.linkedCharId
           ? archiveCharById.get(conv.linkedCharId)
           : undefined;
+        if (conv.id === 'xiaoyou') {
+          const xyName =
+            xiaoyouArchive.wechatName?.trim() ||
+            xiaoyouArchive.name?.trim() ||
+            conv.name;
+          const xyAvatar = xiaoyouArchive.avatar || conv.avatar;
+          const xySig =
+            xiaoyouArchive.briefPersona?.trim() ||
+            conv.signature ||
+            '您的助理';
+          return {
+            ...conv,
+            name: xyName,
+            displayName: meta?.remark || xyName,
+            avatar: xyAvatar,
+            wechatId: xiaoyouArchive.wechatId || conv.wechatId,
+            signature: xySig,
+            statusText: xySig,
+            pinned: Boolean(meta?.pinned),
+            muted: Boolean(meta?.muted),
+          };
+        }
         const baseName = linked
           ? linked.wechatName?.trim() || linked.name?.trim() || conv.name
           : conv.name;
@@ -337,6 +465,82 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     [resolvedConversations, selectedId],
   );
 
+  // 实时计算当前会话的 prompt preview blocks（供 Prompt 预览弹窗使用）
+  const promptPreviewBlocks = useMemo(() => {
+    if (!selectedConversation) return undefined;
+    const conv = selectedConversation;
+    const activeSettings = chatSettingsMap[conv.id] || {};
+    const {modality, presetId} = resolveConversationPresetConfig(activeSettings);
+    const activePreset = loadFullPresetById(presetId);
+    if (!activePreset) return undefined;
+
+    const contextTurns = activeSettings.memoryMessageCount ?? 300;
+    const recentMsgs = conv.messages
+      .filter((m) => (m.text && m.text.trim().length > 0) || m.imageUrl)
+      .slice(-contextTurns)
+      .map((m) => ({
+        role: (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant',
+        content: m.imageUrl ? '[图片]' : m.text!.trim(),
+      }));
+
+    const linked = conv.linkedCharId
+      ? archiveCharById.get(conv.linkedCharId)
+      : undefined;
+
+    const charVars: Record<string, string> = {
+      name: conv.name,
+      wechatName: linked?.wechatName?.trim() || conv.name,
+      wechatId: linked?.wechatId || conv.wechatId || '',
+      signature: conv.signature || '',
+      tags: linked?.tags?.length ? linked.tags.join('、') : '',
+      timezone: linked?.timezone || '',
+      bio:
+        conv.id === 'xiaoyou'
+          ? xiaoyouArchive.persona
+          : linked?.bio && linked.bio !== '暂未填写人设简介'
+            ? linked.bio
+            : linked?.persona || conv.signature || '',
+      persona:
+        conv.id === 'xiaoyou'
+          ? xiaoyouArchive.persona
+          : linked?.persona || conv.signature || '',
+      personality:
+        conv.id === 'xiaoyou'
+          ? xiaoyouArchive.personality
+          : linked?.personality || '',
+      briefPersona:
+        conv.id === 'xiaoyou'
+          ? xiaoyouArchive.briefPersona
+          : linked?.briefPersona || '',
+      customSettings: linked?.customSettings || '',
+    };
+
+    const userVarsPreview: Record<string, string> = {
+      name: userProfile?.name || '我',
+      nickname: userProfile?.nickname || userProfile?.name || '我',
+      gender: userProfile?.gender || '',
+      age: userProfile?.age || '',
+      occupation: userProfile?.occupation || '',
+      signature: userProfile?.signature || '',
+      phone: userProfile?.phone || '',
+      wechatId: userProfile?.wechatId || '',
+      bio: userProfile?.bio || '',
+      customSettings: userProfile?.customSettings || '',
+    };
+
+    return buildPresetPromptMessages({
+      preset: activePreset,
+      app: 'wechat',
+      modality,
+      userVars: userVarsPreview,
+      charVars,
+      settingsVars: buildSettingsVars(activeSettings),
+      worldDescription: conv.linkedCharId ? charWorldDescMap.get(conv.linkedCharId) : undefined,
+      boundWorldbookIds: activeSettings.worldbookIds,
+      chatHistory: recentMsgs,
+    });
+  }, [selectedConversation, chatSettingsMap, archiveCharById, charWorldDescMap, userProfile, xiaoyouArchive]);
+
   const friendSearchResults = useMemo(() => {
     const q = friendSearchId.trim().toLowerCase();
     if (!q) return [];
@@ -349,9 +553,12 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   const isFriendAlreadyAdded = (charId: string) =>
     conversations.some((c) => c.linkedCharId === charId);
 
-  const handleSendMessage = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const text = draft.trim();
+  const handleSendMessage = (textOverride?: string | React.FormEvent) => {
+    let text = typeof textOverride === 'string' ? textOverride.trim() : draft.trim();
+    if (textOverride && typeof textOverride === 'object' && 'preventDefault' in textOverride) {
+      textOverride.preventDefault();
+      text = draft.trim();
+    }
     if (!text || !selectedId) return;
 
     setConversations((prev) => {
@@ -378,6 +585,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
               sender: 'me' as const,
               text,
               time: '刚刚',
+              timestamp: Date.now(),
             },
           ],
         };
@@ -386,6 +594,477 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       return next;
     });
     setDraft('');
+  };
+
+  const handleSendImage = (dataUrl: string) => {
+    if (!selectedId) return;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        return {
+          ...c,
+          time: '刚刚',
+          previewText: '[图片]',
+          previewHeartColor: undefined,
+          messages: [
+            ...c.messages,
+            {
+              id: `m-${Date.now()}`,
+              sender: 'me' as const,
+              text: `[图片:${dataUrl}]`,
+              imageUrl: dataUrl,
+              time: '刚刚',
+              timestamp: Date.now(),
+            },
+          ],
+        };
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+  };
+
+  const handleReroll = (instruction?: string) => {
+    if (!selectedId || isAiGenerating) return;
+    // Delete the last AI message from this conversation
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        // Find and remove the last 'them' message
+        const msgs = [...c.messages];
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          if (msgs[i].sender === 'them') {
+            msgs.splice(i, 1);
+            break;
+          }
+        }
+        // If there's an instruction, inject it as a temporary user message
+        if (instruction) {
+          msgs.push({
+            id: `m-reroll-${Date.now()}`,
+            sender: 'me' as const,
+            text: `[重新生成要求] ${instruction}`,
+            time: '刚刚',
+            timestamp: Date.now(),
+          });
+        }
+        const lastMsg = msgs[msgs.length - 1];
+        return {
+          ...c,
+          messages: msgs,
+          previewText: lastMsg?.text ?? '',
+          previewHeartColor: lastMsg?.heartColor,
+          time: lastMsg?.time ?? '',
+        };
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+    // Trigger AI reply after a short delay to let state update
+    setTimeout(() => {
+      handleTriggerAiReply();
+    }, 100);
+  };
+
+  const handleTriggerAiReply = async () => {
+    if (!selectedId || isAiGenerating) return;
+    const conv = resolvedConversations.find((c) => c.id === selectedId);
+    if (!conv) return;
+
+    setIsAiGenerating(true);
+    try {
+      const apiStore = await loadApiConfigAsync().catch(() => loadApiConfigSync());
+      const scheme =
+        apiStore.schemes.find((s) => s.id === apiStore.activeSchemeId) ||
+        apiStore.schemes[0];
+
+      if (!scheme || !scheme.apiKey.trim()) {
+        showToast('请先在设置中配置 API Key');
+        return;
+      }
+
+      const activeSettings = chatSettingsMap[conv.id] || {};
+      const contextTurns = activeSettings.memoryMessageCount ?? 300;
+
+      // 解析当前聊天绑定的预设（根据线上/线下模式，解析 onlinePresetId 或 offlinePresetId，缺省跟随全局默认预设）
+      const {modality, presetId} = resolveConversationPresetConfig(activeSettings);
+      const activePreset = loadFullPresetById(presetId);
+
+      const recentMsgs: ChatCompletionMessage[] = conv.messages
+        .filter((m) => (m.text && m.text.trim().length > 0) || m.imageUrl)
+        .slice(-contextTurns)
+        .map((m) => {
+          const role = (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant';
+          if (m.imageUrl) {
+            const parts: ChatMessageContentPart[] = [{type: 'image_url', image_url: {url: m.imageUrl}}];
+            const plainText = (m.text || '').replace(/^\[图片:[^\]]*\]$/, '').trim();
+            if (plainText) parts.unshift({type: 'text', text: plainText});
+            else parts.unshift({type: 'text', text: '(用户发送了一张图片)'});
+            return {role, content: parts};
+          }
+          return {role, content: m.text!.trim()};
+        });
+
+      let apiMessages: ChatCompletionMessage[] = [];
+
+      if (activePreset) {
+        // 从档案中取完整的角色数据用于占位符替换
+        const linked = conv.linkedCharId
+          ? archiveCharById.get(conv.linkedCharId)
+          : undefined;
+
+        // 构建人设与用户变量（例如 {{char.name}}, {{user.name}} 等酒馆占位符）
+        const charVars: Record<string, string> = {
+          name: conv.name,
+          wechatName: linked?.wechatName?.trim() || conv.name,
+          wechatId: linked?.wechatId || conv.wechatId || '',
+          signature: conv.signature || '',
+          tags: linked?.tags?.length ? linked.tags.join('、') : '',
+          timezone: linked?.timezone || '',
+          bio:
+            conv.id === 'xiaoyou'
+              ? xiaoyouArchive.persona
+              : linked?.bio && linked.bio !== '暂未填写人设简介'
+                ? linked.bio
+                : linked?.persona || conv.signature || '',
+          persona:
+            conv.id === 'xiaoyou'
+              ? xiaoyouArchive.persona
+              : linked?.persona || conv.signature || '',
+          personality:
+            conv.id === 'xiaoyou'
+              ? xiaoyouArchive.personality
+              : linked?.personality || '',
+          briefPersona:
+            conv.id === 'xiaoyou'
+              ? xiaoyouArchive.briefPersona
+              : linked?.briefPersona || '',
+          customSettings: linked?.customSettings || '',
+        };
+
+        const userVars: Record<string, string> = {
+          name: userProfile?.name || '我',
+          nickname: userProfile?.nickname || userProfile?.name || '我',
+          gender: userProfile?.gender || '',
+          age: userProfile?.age || '',
+          occupation: userProfile?.occupation || '',
+          signature: userProfile?.signature || '',
+          phone: userProfile?.phone || '',
+          wechatId: userProfile?.wechatId || '',
+          bio: userProfile?.bio || '',
+          customSettings: userProfile?.customSettings || '',
+        };
+
+        // 使用酒馆组装逻辑构建提示词（包含预设中的 system、user 规则条目、固定深度注入、历史对话等）
+        const promptBlocks = buildPresetPromptMessages({
+          preset: activePreset,
+          app: 'wechat',
+          modality,
+          userVars,
+          charVars,
+          settingsVars: buildSettingsVars(activeSettings),
+          worldDescription: conv.linkedCharId ? charWorldDescMap.get(conv.linkedCharId) : undefined,
+          boundWorldbookIds: activeSettings.worldbookIds,
+          chatHistory: recentMsgs.map((m) => ({
+            role: m.role as 'user' | 'assistant',
+            content: typeof m.content === 'string' ? m.content : m.content.filter((p) => p.type === 'text').map((p) => (p as {text: string}).text).join('\n') || '[图片]',
+          })),
+        });
+
+        apiMessages = promptBlocks
+          .filter((b) => {
+            // Filter out mind card entry when innerVoice is disabled
+            if (b.id === 'entry-mind-card' && !(activeSettings.innerVoiceEnabled !== false)) {
+              return false;
+            }
+            return true;
+          })
+          .map((b) => ({
+          role: b.role === 'system' ? 'system' : b.role === 'user' ? 'user' : 'assistant',
+          content: b.content,
+        } as ChatCompletionMessage));
+
+        // Restore multimodal content for image messages that were flattened to text
+        // chatHistory entries in promptBlocks have source='history'; match them back to recentMsgs
+        const imageMap = new Map<string, ChatCompletionMessage>();
+        for (const rm of recentMsgs) {
+          if (typeof rm.content !== 'string') {
+            const textPart = rm.content.find((p) => p.type === 'text');
+            const txt = textPart ? (textPart as {text: string}).text : '';
+            imageMap.set(txt, rm);
+          }
+        }
+        if (imageMap.size > 0) {
+          apiMessages = apiMessages.map((m) => {
+            if (m.role !== 'user' || typeof m.content !== 'string') return m;
+            const found = imageMap.get(m.content);
+            if (found) return {...m, content: found.content};
+            // Also match '(用户发送了一张图片)' placeholder
+            if (m.content === '(用户发送了一张图片)' || m.content === '[图片]') {
+              for (const [, rm] of imageMap) {
+                const txtParts = (rm.content as ChatMessageContentPart[]).filter((p) => p.type === 'text');
+                const txt = txtParts.map((p) => (p as {text: string}).text).join('\n');
+                if (txt === m.content || txt === '(用户发送了一张图片)') return {...m, content: rm.content};
+              }
+            }
+            return m;
+          });
+        }
+      } else {
+        // 保底逻辑
+        const systemParts: string[] = [];
+        systemParts.push(`你是「${conv.name}」。`);
+        if (conv.signature) {
+          systemParts.push(`个人签名/设定：${conv.signature}`);
+        }
+        if (userProfile?.name || userProfile?.nickname) {
+          systemParts.push(
+            `与你对话的用户是「${userProfile.nickname || userProfile.name}」。`,
+          );
+        }
+        systemParts.push('请以自然、贴近角色人设的语气回复对方，像日常微信聊天一样。');
+
+        apiMessages = [
+          {role: 'system' as const, content: systemParts.join('\n')},
+          ...(recentMsgs.length > 0
+            ? recentMsgs
+            : [{role: 'user' as const, content: '你好'}]),
+        ];
+      }
+
+      const promptSummary = apiMessages
+        .map((m) => `[${m.role.toUpperCase()}]\n${typeof m.content === 'string' ? m.content : m.content.map((p) => p.type === 'text' ? p.text : '[图片]').join(' ')}`)
+        .join('\n\n');
+
+      const result = await callChatCompletion(scheme, apiMessages, {
+        temperature: activeSettings.temperature,
+        maxTokens: activeSettings.maxTokens,
+      });
+
+      if (!result.ok) {
+        showToast(result.error);
+        appendPromptViewerLog({
+          title: `${conv.displayName} (失败)`,
+          prompt: promptSummary,
+          response: `请求出错：${result.error}`,
+        });
+        return;
+      }
+
+      appendPromptViewerLog({
+        title: `${conv.displayName}`,
+        prompt: promptSummary,
+        response: result.text,
+      });
+
+      setConversations((prev) => {
+        // Parse mind card from AI response if innerVoice is enabled
+        const innerVoiceActive = activeSettings.innerVoiceEnabled !== false;
+        const {mindCard, cleanText} = innerVoiceActive
+          ? parseMindCard(result.text)
+          : {mindCard: null, cleanText: result.text};
+        const displayText = cleanText || result.text;
+
+        const next = prev.map((c) =>
+          c.id === conv.id
+            ? {
+                ...c,
+                time: '刚刚',
+                previewText: displayText,
+                previewHeartColor: undefined,
+                messages: [
+                  ...c.messages,
+                  {
+                    id: `m-${Date.now()}`,
+                    sender: 'them' as const,
+                    text: displayText,
+                    time: '刚刚',
+                    timestamp: Date.now(),
+                    ...(mindCard ? {mindCard} : {}),
+                  },
+                ],
+              }
+            : c,
+        );
+        saveAddedFriends(next);
+        return next;
+      });
+    } finally {
+      setIsAiGenerating(false);
+    }
+  };
+
+  const handleAcceptRedPacket = (messageId: string, rawText: string) => {
+    if (!selectedId) return;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        const updatedMsgs = c.messages.map((m) => {
+          if (m.id !== messageId || !m.text) return m;
+          // Append :已被接受 to [红包:金额:留言]
+          const nextText = m.text.replace(rawText, (match) => {
+            if (match.endsWith(':]') || match.endsWith(':已被接受]')) return match;
+            return match.slice(0, -1) + ':已被接受]';
+          });
+          return {...m, text: nextText};
+        });
+        return {
+          ...c,
+          messages: updatedMsgs,
+        };
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+    showToast('已领取红包');
+  };
+
+  const handleAddSystemTip = (tipText: string) => {
+    if (!selectedId) return;
+    setConversations((prev) => {
+      const next = prev.map((c) =>
+        c.id === selectedId
+          ? {
+              ...c,
+              time: '刚刚',
+              previewText: tipText,
+              previewHeartColor: undefined,
+              messages: [
+                ...c.messages,
+                {
+                  id: `m-${Date.now()}`,
+                  sender: 'system' as const,
+                  text: tipText,
+                  time: '刚刚',
+                  timestamp: Date.now(),
+                },
+              ],
+            }
+          : c,
+      );
+      saveAddedFriends(next);
+      return next;
+    });
+  };
+
+  const handleHideTimestamp = (messageId: string) => {
+    if (!selectedId) return;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        return {
+          ...c,
+          messages: c.messages.map((m) =>
+            m.id === messageId ? {...m, hideTimestamp: true} : m,
+          ),
+        };
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+    showToast('已删除时间戳');
+  };
+
+  const handleDeleteMessage = (messageId: string, bubbleText?: string) => {
+    if (!selectedId) return;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        let remaining: ChatMessage[];
+        if (bubbleText) {
+          // If specific bubble was targeted, remove only that quoted part
+          remaining = c.messages
+            .map((m) => {
+              if (m.id !== messageId || !m.text) return m;
+              const nextText = removeBubbleFromMessage(m.text, bubbleText);
+              return nextText ? {...m, text: nextText} : null;
+            })
+            .filter((m): m is ChatMessage => m !== null);
+        } else {
+          remaining = c.messages.filter((m) => m.id !== messageId);
+        }
+        const lastMsg = remaining[remaining.length - 1];
+        return {
+          ...c,
+          messages: remaining,
+          previewText: lastMsg?.text ?? (lastMsg?.magicCard ? `[魔法卡] ${lastMsg.magicCard.title}` : ''),
+          previewHeartColor: lastMsg?.heartColor,
+          time: lastMsg?.time ?? '',
+        };
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+    showToast('已删除');
+  };
+
+  const handleBatchDeleteMessages = (items: Array<{msgId: string; text?: string}>) => {
+    if (!selectedId || items.length === 0) return;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        let remaining = [...c.messages];
+        for (const item of items) {
+          if (item.text) {
+            remaining = remaining
+              .map((m) => {
+                if (m.id !== item.msgId || !m.text) return m;
+                const nextText = removeBubbleFromMessage(m.text, item.text!);
+                return nextText ? {...m, text: nextText} : null;
+              })
+              .filter((m): m is ChatMessage => m !== null);
+          } else {
+            remaining = remaining.filter((m) => m.id !== item.msgId);
+          }
+        }
+        const lastMsg = remaining[remaining.length - 1];
+        return {
+          ...c,
+          messages: remaining,
+          previewText: lastMsg?.text ?? (lastMsg?.magicCard ? `[魔法卡] ${lastMsg.magicCard.title}` : ''),
+          previewHeartColor: lastMsg?.heartColor,
+          time: lastMsg?.time ?? '',
+        };
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+    showToast(`已删除 ${items.length} 条`);
+  };
+
+  const handleEditBubble = (messageId: string, oldText: string, newText: string) => {
+    if (!selectedId) return;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        return {
+          ...c,
+          messages: c.messages.map((m) => {
+            if (m.id !== messageId || !m.text) return m;
+            // Replace the old bubble content in the raw text, preserving wrappers
+            // Try "old" → "new", "old" → "new", 「old」→ 「new」, or plain replace
+            let updated = m.text;
+            const escaped = oldText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const wrapRegex = new RegExp(
+              `(\u201c)${escaped}(\u201d)|("${escaped}")|\u300c${escaped}\u300d`,
+            );
+            if (wrapRegex.test(updated)) {
+              updated = updated.replace(wrapRegex, (match, lq, rq) => {
+                if (lq && rq) return `${lq}${newText}${rq}`;
+                if (match.startsWith('"')) return `"${newText}"`;
+                return `\u300c${newText}\u300d`;
+              });
+            } else {
+              updated = updated.replace(oldText, newText);
+            }
+            return {...m, text: updated};
+          }),
+        };
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+    showToast('已编辑');
   };
 
   const handleSendHeart = () => {
@@ -405,6 +1084,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
                   sender: 'me' as const,
                   heartColor: '#e56862',
                   time: '刚刚',
+                  timestamp: Date.now(),
                 },
               ],
             }
@@ -545,6 +1225,27 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     );
   }
 
+  // Xiaoyou standalone archive editor
+  if (showXiaoyouEditor) {
+    return (
+      <CharacterEditor
+        initialData={xiaoyouArchive}
+        onCancel={() => setShowXiaoyouEditor(false)}
+        onSave={(saved) => {
+          const nextData: CharacterEditorData = {
+            ...saved,
+            id: 'xiaoyou',
+            updatedAt: formatTodayDate(),
+          };
+          setXiaoyouArchive(nextData);
+          saveXiaoyouArchive(nextData);
+          setShowXiaoyouEditor(false);
+          showToast('已保存小柚档案');
+        }}
+      />
+    );
+  }
+
   // Chat settings sub-page (opened from top-right three-dot button)
   if (selectedConversation && showChatSettings) {
     const activeSettings = chatSettingsMap[selectedConversation.id] || {};
@@ -626,8 +1327,19 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           settings={activeSettings}
           draft={draft}
           activeMagic={selectedConversation.activeMagic ?? null}
+          promptPreviewBlocks={promptPreviewBlocks}
           onDraftChange={setDraft}
           onSendMessage={handleSendMessage}
+          onSendImage={handleSendImage}
+          onDeleteMessage={handleDeleteMessage}
+          onBatchDeleteMessages={handleBatchDeleteMessages}
+          onEditBubble={handleEditBubble}
+          onHideTimestamp={handleHideTimestamp}
+          onAddSystemTip={handleAddSystemTip}
+          onAcceptRedPacket={handleAcceptRedPacket}
+          onTriggerAi={handleTriggerAiReply}
+          onReroll={handleReroll}
+          isAiGenerating={isAiGenerating}
           onSendHeart={handleSendHeart}
           onSendMagicCard={handleSendMagicCard}
           onDismissMagic={handleDismissMagic}
@@ -649,6 +1361,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
             setSelectedId(null);
           }}
           onOpenSettings={() => setShowChatSettings(true)}
+          onAvatarClick={
+            selectedConversation.id === 'xiaoyou'
+              ? () => setShowXiaoyouEditor(true)
+              : undefined
+          }
         />
         {toastMsg && (
           <div

@@ -286,3 +286,102 @@ export async function testApiConnection(
   }
 }
 
+export type ChatMessageContentPart =
+  | {type: 'text'; text: string}
+  | {type: 'image_url'; image_url: {url: string}};
+
+export interface ChatCompletionMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string | ChatMessageContentPart[];
+}
+
+export async function callChatCompletion(
+  scheme: ApiSchemeItem,
+  messages: ChatCompletionMessage[],
+  options?: {temperature?: number; maxTokens?: number},
+): Promise<{ok: true; text: string} | {ok: false; error: string}> {
+  const base = resolveBaseUrl(scheme);
+  const key = scheme.apiKey.trim();
+  const model = scheme.model.trim() || 'gpt-4o';
+  if (!key) return {ok: false, error: '请先在设置中配置 API Key'};
+  const temperature = options?.temperature ?? 0.8;
+  const maxTokens = options?.maxTokens ?? 1024;
+
+  const toText = (c: string | ChatMessageContentPart[]): string =>
+    typeof c === 'string' ? c : c.filter((p) => p.type === 'text').map((p) => (p as {text: string}).text).join('\n');
+  const parseDataUrl = (url: string) => {
+    const m = /^data:([^;]+);base64,(.+)$/.exec(url);
+    return m ? {mimeType: m[1], base64: m[2]} : null;
+  };
+
+  if (scheme.provider === 'Gemini') {
+    try {
+      const systemParts = messages.filter((m) => m.role === 'system').map((m) => ({text: toText(m.content)}));
+      const contents = messages.filter((m) => m.role !== 'system').map((m) => {
+        const parts: Array<{text: string} | {inline_data: {mime_type: string; data: string}}> = [];
+        if (typeof m.content === 'string') { parts.push({text: m.content}); }
+        else { for (const p of m.content) { if (p.type === 'text') parts.push({text: p.text}); else { const d = parseDataUrl(p.image_url.url); if (d) parts.push({inline_data: {mime_type: d.mimeType, data: d.base64}}); } } }
+        return {role: m.role === 'assistant' ? 'model' : 'user', parts};
+      });
+      const url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ ...(systemParts.length > 0 ? {systemInstruction: {parts: systemParts}} : {}), contents: contents.length > 0 ? contents : [{role: 'user', parts: [{text: '你好'}]}], generationConfig: {temperature, maxOutputTokens: maxTokens} }),
+      });
+      if (!res.ok) { const body = await res.text().catch(() => ''); return {ok: false, error: `HTTP ${res.status}${body ? ': ' + body.slice(0, 150) : ''}`}; }
+      const data = (await res.json()) as {candidates?: Array<{content?: {parts?: Array<{text?: string}>}}>};
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+      return text ? {ok: true, text} : {ok: false, error: 'AI 返回内容为空'};
+    } catch (err) { return {ok: false, error: `请求失败: ${(err as Error).message}`}; }
+  }
+
+  if (scheme.provider === 'Anthropic') {
+    try {
+      const systemText = messages.filter((m) => m.role === 'system').map((m) => toText(m.content)).join('\n\n');
+      const chatMsgs = messages.filter((m) => m.role !== 'system').map((m) => {
+        if (typeof m.content === 'string') return {role: m.role, content: m.content};
+        const parts: Array<{type: string; text?: string; source?: {type: string; media_type: string; data: string}}> = [];
+        for (const p of m.content) { if (p.type === 'text') parts.push({type: 'text', text: p.text}); else { const d = parseDataUrl(p.image_url.url); if (d) parts.push({type: 'image', source: {type: 'base64', media_type: d.mimeType, data: d.base64}}); } }
+        return {role: m.role, content: parts};
+      });
+      const res = await fetch(`${base}/messages`, {
+        method: 'POST',
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify({ model, max_tokens: maxTokens, temperature, ...(systemText ? {system: systemText} : {}), messages: chatMsgs.length > 0 ? chatMsgs : [{role: 'user', content: '你好'}] }),
+      });
+      if (!res.ok) { const body = await res.text().catch(() => ''); return {ok: false, error: `HTTP ${res.status}${body ? ': ' + body.slice(0, 150) : ''}`}; }
+      const data = (await res.json()) as {content?: Array<{type?: string; text?: string}>};
+      const text = data.content?.find((c) => c.type === 'text')?.text?.trim() || '';
+      return text ? {ok: true, text} : {ok: false, error: 'AI 返回内容为空'};
+    } catch (err) { return {ok: false, error: `请求失败: ${(err as Error).message}`}; }
+  }
+
+  // OpenAI / DeepSeek / OpenAI-compatible
+  try {
+    const res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        temperature,
+        max_tokens: maxTokens,
+        messages,
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return {ok: false, error: `HTTP ${res.status}${body ? ': ' + body.slice(0, 150) : ''}`};
+    }
+    const data = (await res.json()) as {
+      choices?: Array<{message?: {content?: string}}>;
+    };
+    const text = data.choices?.[0]?.message?.content?.trim() || '';
+    return text ? {ok: true, text} : {ok: false, error: 'AI 返回内容为空'};
+  } catch (err) {
+    return {ok: false, error: `请求失败: ${(err as Error).message}`};
+  }
+}
+
+

@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -98,9 +99,25 @@ function loadPresetStore(): PresetStore {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PresetStore>;
       if (Array.isArray(parsed.presets) && parsed.presets.length > 0) {
+        // 补齐/同步“默认预设”中缺失的新内置条目
+        const defaultEntries = createDefaultPromptEntries();
+        const updatedPresets = parsed.presets.map((p) => {
+          if (p.id === 'preset-default') {
+            const existingIds = new Set((p.entries || []).map((e) => e.id));
+            const missingEntries = defaultEntries.filter((e) => !existingIds.has(e.id));
+            if (missingEntries.length > 0) {
+              return {
+                ...p,
+                entries: [...(p.entries || []), ...missingEntries],
+              };
+            }
+          }
+          return p;
+        });
+
         return {
           activePresetId: parsed.activePresetId || parsed.presets[0].id,
-          presets: parsed.presets,
+          presets: updatedPresets,
         };
       }
     }
@@ -328,7 +345,14 @@ function buildCharMappings(
   ];
 }
 
-/** Collapsed card emblem for 赋值: clean variable braces monogram */
+/** Collapsed card emblem for 包裹: quotation bubble mark */
+const QuoteWrapEmblem: React.FC = () => (
+  <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[15px] border border-black/[0.04] bg-[#f2f3f6]">
+    <span className="font-serif text-[calc(20px*var(--os-font-scale,1))] font-bold text-[#232326]">
+      “ ”
+    </span>
+  </div>
+);
 const AssignmentEmblem: React.FC = () => (
   <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[15px] border border-black/[0.04] bg-[#f2f3f6]">
     <span className="font-mono text-[calc(16px*var(--os-font-scale,1))] font-bold tracking-tight text-[#232326]">
@@ -358,9 +382,14 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
   const [store, setStore] = useState<PresetStore>(() => loadPresetStore());
   const [records, setRecords] = useState(() => loadArchiveRecords());
 
-  // Both collapsible cards default collapsed, matching ThemeApp
+  // Collapsible cards default collapsed
   const [assignOpen, setAssignOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  const [quoteWrapOpen, setQuoteWrapOpen] = useState(false);
+  const [quoteBubbleSubOpen, setQuoteBubbleSubOpen] = useState(false);
+  const [quoteSystemSubOpen, setQuoteSystemSubOpen] = useState(false);
+  const [quoteRedPacketSubOpen, setQuoteRedPacketSubOpen] = useState(false);
+  const [quoteNarrationSubOpen, setQuoteNarrationSubOpen] = useState(false);
 
   // Opened preset detail view (matches IMG_6162)
   const [openedPresetId, setOpenedPresetId] = useState<string | null>(null);
@@ -388,6 +417,7 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
   // Toast feedback
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try {
@@ -493,6 +523,62 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
     setDraftTurns(preset.contextTurns);
     setDraftPrompt(preset.prompt);
     setShowPresetModal(true);
+  };
+
+  const handleImportPreset = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const text = evt.target?.result as string;
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON');
+        
+        const nextId = `preset-${Date.now()}`;
+        let entries = [];
+        if (Array.isArray(parsed.entries)) {
+          entries = parsed.entries;
+        } else if (Array.isArray(parsed.prompts)) {
+          // Compatibility with the provided JSON format
+          entries = parsed.prompts.map((p: any) => ({
+            id: p.identifier || `entry-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            title: p.name || '导入的条目',
+            category: p.marker || p.name?.includes('Marker') || p.name?.includes('◇') ? 'marker' : 'chat',
+            categoryLabel: p.marker || p.name?.includes('Marker') || p.name?.includes('◇') ? 'Marker' : '聊天 · 文字',
+            role: p.role || 'system',
+            injectMode: 'follow_order',
+            appScope: 'all',
+            modality: 'all',
+            depth: p.injection_depth ?? 0,
+            isMarker: !!p.marker || !!p.name?.includes('Marker') || !!p.name?.includes('◇'),
+            enabled: !!p.enabled,
+            content: p.content || '',
+          }));
+        }
+
+        const newPreset: PresetItem = {
+          id: nextId,
+          name: typeof parsed.name === 'string' ? parsed.name : '导入的预设',
+          description: typeof parsed.description === 'string' ? parsed.description : '',
+          temperature: typeof parsed.temperature === 'number' ? parsed.temperature : 0.85,
+          maxTokens: typeof parsed.openai_max_tokens === 'number' ? parsed.openai_max_tokens : 1500,
+          contextTurns: 8,
+          prompt: '',
+          entries,
+        };
+
+        setStore((prev) => ({
+          ...prev,
+          presets: [newPreset, ...prev.presets],
+        }));
+        showToast('已成功导入预设');
+      } catch (err) {
+        showToast('导入失败：不是有效的预设文件');
+      }
+    };
+    reader.readAsText(file);
   };
 
   const handleSubmitPresetModal = (e: React.FormEvent) => {
@@ -755,6 +841,38 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
                   strokeWidth={2.2}
                 />
               </button>
+
+              {/* settings 赋值 Entry */}
+              <div className="rounded-[16px] border border-black/[0.06] bg-[#f5f7fa] px-4 py-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-[4px] bg-[#6e6e73] px-1.5 py-[2px] font-mono text-[calc(10px*var(--os-font-scale,1))] font-bold tracking-[0.04em] text-white">
+                    SET
+                  </span>
+                  <span className="text-[calc(15px*var(--os-font-scale,1))] font-semibold text-[#1d1d1f]">
+                    settings 赋值
+                  </span>
+                </div>
+                <p className="mt-1 text-[calc(12px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                  来自聊天设置侧边栏 · 4 项线下变量
+                </p>
+                <div className="mt-3 flex flex-col gap-1.5">
+                  {([
+                    {placeholder: '{{settings.offlineWriteMode}}', desc: '续写模式（仅写 Char / 双方续写）'},
+                    {placeholder: '{{settings.charPov}}', desc: '叙述中 Char 人称（第一/二/三人称）'},
+                    {placeholder: '{{settings.userPov}}', desc: '叙述中 User 人称（第一/二/三人称）'},
+                    {placeholder: '{{settings.minWordCount}}', desc: '最低字数（留空 = 自由发挥）'},
+                  ] as const).map((item) => (
+                    <div key={item.placeholder} className="flex items-center gap-2 rounded-[10px] bg-white px-3 py-2">
+                      <code className="shrink-0 rounded-[4px] bg-[#f2f3f6] px-1.5 py-0.5 font-mono text-[calc(10.5px*var(--os-font-scale,1))] text-[#525256]">
+                        {item.placeholder}
+                      </code>
+                      <span className="min-w-0 truncate text-[calc(11.5px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                        {item.desc}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </section>
@@ -791,14 +909,32 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
                 <span className="text-[calc(13px*var(--os-font-scale,1))] font-semibold text-[#1d1d1f]">
                   预设列表（{store.presets.length}）
                 </span>
-                <button
-                  type="button"
-                  onClick={handleOpenCreateModal}
-                  className="flex items-center gap-1 rounded-full bg-[#1d1d1f] px-3.5 py-1.5 text-[calc(12px*var(--os-font-scale,1))] font-semibold text-white transition hover:bg-[#2c2c2f] active:scale-95"
-                >
-                  <Plus className="h-[13px] w-[13px]" strokeWidth={2.4} />
-                  <span>新建预设</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="file"
+                    accept=".json"
+                    ref={fileInputRef}
+                    className="hidden"
+                    onChange={handleImportPreset}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex h-[28px] w-[28px] items-center justify-center rounded-full bg-[#f4f4f5] text-[#1d1d1f] transition hover:bg-[#e4e4e7] active:scale-95"
+                    aria-label="导入预设"
+                    title="导入预设"
+                  >
+                    <Upload className="h-[14px] w-[14px]" strokeWidth={2.4} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateModal}
+                    className="flex items-center gap-1 rounded-full bg-[#1d1d1f] px-3.5 py-1.5 text-[calc(12px*var(--os-font-scale,1))] font-semibold text-white transition hover:bg-[#2c2c2f] active:scale-95"
+                  >
+                    <Plus className="h-[13px] w-[13px]" strokeWidth={2.4} />
+                    <span>新建预设</span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-col gap-2.5">
@@ -881,6 +1017,259 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          )}
+        </section>
+        {/* Card 3: 包裹 (独占气泡渲染规则与规则展示) */}
+        <section className="shrink-0 overflow-hidden rounded-[22px] border border-black/[0.05] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.025)]">
+          <button
+            type="button"
+            aria-expanded={quoteWrapOpen}
+            onClick={() => setQuoteWrapOpen((v) => !v)}
+            className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-[#fafafa] active:bg-[#f4f4f6]"
+          >
+            <QuoteWrapEmblem />
+            <div className="min-w-0 flex-1">
+              <div className="text-[calc(16px*var(--os-font-scale,1))] font-bold tracking-tight text-[#1d1d1f]">
+                包裹
+              </div>
+              <p className="mt-0.5 truncate text-[calc(12px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                独占气泡渲染 — “...” 「...」 包裹赋值规则
+              </p>
+            </div>
+            <ChevronDown
+              className={`h-[19px] w-[19px] shrink-0 text-[#8a8a8f] transition-transform duration-200 ${
+                quoteWrapOpen ? 'rotate-180' : ''
+              }`}
+              strokeWidth={2}
+            />
+          </button>
+
+          {quoteWrapOpen && (
+            <div className="flex flex-col gap-2.5 border-t border-black/[0.04] px-3.5 pb-4 pt-3.5">
+              {/* Sub-item 1: 气泡 —— “” (默认折叠) */}
+              <div className="overflow-hidden rounded-[16px] border border-black/[0.05] bg-[#fafafa]">
+                <button
+                  type="button"
+                  aria-expanded={quoteBubbleSubOpen}
+                  onClick={() => setQuoteBubbleSubOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#f2f3f6]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="rounded-[6px] bg-[#1d1d1f] px-2 py-0.5 font-mono text-[calc(11px*var(--os-font-scale,1))] font-bold text-white">
+                      “ ”
+                    </span>
+                    <span className="text-[calc(14.5px*var(--os-font-scale,1))] font-semibold text-[#1d1d1f]">
+                      气泡 —— “”
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`h-[17px] w-[17px] shrink-0 text-[#8a8a8f] transition-transform duration-200 ${
+                      quoteBubbleSubOpen ? 'rotate-180' : ''
+                    }`}
+                    strokeWidth={2}
+                  />
+                </button>
+
+                {quoteBubbleSubOpen && (
+                  <div className="flex flex-col gap-3 border-t border-black/[0.04] bg-white px-3.5 pb-3.5 pt-3 text-[calc(13px*var(--os-font-scale,1))] text-[#3a3a3c]">
+                    <div className="rounded-[14px] bg-[#f7f7f9] p-3 border border-black/[0.04]">
+                      <div className="font-semibold text-[#1d1d1f] mb-1">
+                        渲染原理说明
+                      </div>
+                      <p className="text-[calc(12.5px*var(--os-font-scale,1))] leading-relaxed text-[#6e6e73]">
+                        文本中被双引号（中文“...” 或 英文 "..."）包裹的内容，会被前端解析引擎自动抽离并独立渲染为消息气泡。无引号或括号内文本则显示为心理动作或叙述。
+                      </p>
+                    </div>
+
+                    <div className="rounded-[14px] bg-[#f4f5f8] p-3 border border-black/[0.05]">
+                      <div className="text-[calc(12px*var(--os-font-scale,1))] font-bold text-[#8a8a8f] mb-2">
+                        效果实时展示示例
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <div className="text-[calc(11.5px*var(--os-font-scale,1))] font-mono text-[#8a8a8f] bg-white/80 p-2 rounded-[10px]">
+                          输入：(揉了揉眼睛) “睡了嘛” “在干嘛”
+                        </div>
+                        <div className="flex flex-col gap-1.5 pt-1">
+                          <span className="text-[calc(11.5px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                            (揉了揉眼睛)
+                          </span>
+                          <div className="self-end rounded-[14px] bg-[#ececef] px-3.5 py-2 text-[calc(13.5px*var(--os-font-scale,1))] text-[#1c1c1e]">
+                            睡了嘛
+                          </div>
+                          <div className="self-end rounded-[14px] bg-[#ececef] px-3.5 py-2 text-[calc(13.5px*var(--os-font-scale,1))] text-[#1c1c1e]">
+                            在干嘛
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Sub-item 2: 系统提示 —— ** (默认折叠) */}
+              <div className="overflow-hidden rounded-[16px] border border-black/[0.05] bg-[#fafafa]">
+                <button
+                  type="button"
+                  aria-expanded={quoteSystemSubOpen}
+                  onClick={() => setQuoteSystemSubOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#f2f3f6]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="rounded-[6px] bg-[#6e6e73] px-2 py-0.5 font-mono text-[calc(11px*var(--os-font-scale,1))] font-bold text-white">
+                      * *
+                    </span>
+                    <span className="text-[calc(14.5px*var(--os-font-scale,1))] font-semibold text-[#1d1d1f]">
+                      系统提示 —— **
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`h-[17px] w-[17px] shrink-0 text-[#8a8a8f] transition-transform duration-200 ${
+                      quoteSystemSubOpen ? 'rotate-180' : ''
+                    }`}
+                    strokeWidth={2}
+                  />
+                </button>
+
+                {quoteSystemSubOpen && (
+                  <div className="flex flex-col gap-3 border-t border-black/[0.04] bg-white px-3.5 pb-3.5 pt-3 text-[calc(13px*var(--os-font-scale,1))] text-[#3a3a3c]">
+                    <div className="rounded-[14px] bg-[#f7f7f9] p-3 border border-black/[0.04]">
+                      <div className="font-semibold text-[#1d1d1f] mb-1">
+                        渲染原理说明
+                      </div>
+                      <p className="text-[calc(12.5px*var(--os-font-scale,1))] leading-relaxed text-[#6e6e73]">
+                        被星号 *...* 包裹的内容是系统状态提示（非时间戳）。触发线下模式时会自动出现 *见面中*，退出线下模式时出现 *结束见面*。该提示居中显示，同样支持长按删除。
+                      </p>
+                    </div>
+
+                    <div className="rounded-[14px] bg-[#f4f5f8] p-3 border border-black/[0.05]">
+                      <div className="text-[calc(12px*var(--os-font-scale,1))] font-bold text-[#8a8a8f] mb-2">
+                        效果实时展示示例
+                      </div>
+                      <div className="flex flex-col items-center gap-2 py-1">
+                        <span className="rounded-full bg-black/[0.05] px-3 py-1 text-[calc(11.5px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                          *见面中*
+                        </span>
+                        <span className="rounded-full bg-black/[0.05] px-3 py-1 text-[calc(11.5px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                          *结束见面*
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* Sub-item 3: 红包 —— [红包:金额:留言] (默认折叠) */}
+              <div className="overflow-hidden rounded-[16px] border border-black/[0.05] bg-[#fafafa]">
+                <button
+                  type="button"
+                  aria-expanded={quoteRedPacketSubOpen}
+                  onClick={() => setQuoteRedPacketSubOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#f2f3f6]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="rounded-[6px] bg-[#eb7728] px-2 py-0.5 font-mono text-[calc(11px*var(--os-font-scale,1))] font-bold text-white">
+                      红包
+                    </span>
+                    <span className="text-[calc(14.5px*var(--os-font-scale,1))] font-semibold text-[#1d1d1f]">
+                      红包 —— [红包:金额:留言]
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`h-[17px] w-[17px] shrink-0 text-[#8a8a8f] transition-transform duration-200 ${
+                      quoteRedPacketSubOpen ? 'rotate-180' : ''
+                    }`}
+                    strokeWidth={2}
+                  />
+                </button>
+
+                {quoteRedPacketSubOpen && (
+                  <div className="flex flex-col gap-3 border-t border-black/[0.04] bg-white px-3.5 pb-3.5 pt-3 text-[calc(13px*var(--os-font-scale,1))] text-[#3a3a3c]">
+                    <div className="rounded-[14px] bg-[#f7f7f9] p-3 border border-black/[0.04]">
+                      <div className="font-semibold text-[#1d1d1f] mb-1">
+                        渲染原理说明
+                      </div>
+                      <p className="text-[calc(12.5px*var(--os-font-scale,1))] leading-relaxed text-[#6e6e73]">
+                        文本被 [红包:金额:留言] 或 [红包:金额:留言:已被接受] 格式包裹时，解析引擎会将其自动渲染为微信红包样式卡片。未领取时显示为鲜艳橙红色并带有大「接受」按钮；被接受后气泡变浅并出现「已被接受」说明。
+                      </p>
+                    </div>
+
+                    <div className="rounded-[14px] bg-[#f4f5f8] p-3 border border-black/[0.05]">
+                      <div className="text-[calc(12px*var(--os-font-scale,1))] font-bold text-[#8a8a8f] mb-2">
+                        效果实时展示示例
+                      </div>
+                      <div className="flex justify-center py-1">
+                        <div className="w-[210px] overflow-hidden rounded-[14px] shadow-[0_2px_8px_rgba(230,115,40,0.16)] select-none">
+                          <div className="flex items-center gap-3 bg-gradient-to-br from-[#f29538] to-[#eb7728] px-3 py-3 text-white">
+                            <div className="flex h-[34px] w-[26px] shrink-0 items-center justify-center rounded-[5px] bg-[#d92b28] shadow-xs relative overflow-hidden">
+                              <div className="absolute top-0 inset-x-0 h-[10px] rounded-b-full bg-[#e63e3b]/80" />
+                              <span className="relative z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#f5cc69] text-[9px] font-bold text-[#c42420]">
+                                福
+                              </span>
+                            </div>
+                            <span className="truncate text-[calc(14px*var(--os-font-scale,1))] font-medium">
+                              嘿嘿
+                            </span>
+                          </div>
+                          <div className="bg-[#fdf6ea] px-3 py-1.5 text-[calc(11px*var(--os-font-scale,1))] text-[#a67638]">
+                            微信红包
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* Sub-item 4: 旁白 —— 「」 (线下模式, 默认折叠) */}
+              <div className="overflow-hidden rounded-[16px] border border-black/[0.05] bg-[#fafafa]">
+                <button
+                  type="button"
+                  aria-expanded={quoteNarrationSubOpen}
+                  onClick={() => setQuoteNarrationSubOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#f2f3f6]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="rounded-[6px] bg-[#8a8a8f] px-2 py-0.5 font-mono text-[calc(11px*var(--os-font-scale,1))] font-bold text-white">
+                      「 」
+                    </span>
+                    <span className="text-[calc(14.5px*var(--os-font-scale,1))] font-semibold text-[#1d1d1f]">
+                      旁白 —— 「」
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`h-[17px] w-[17px] shrink-0 text-[#8a8a8f] transition-transform duration-200 ${
+                      quoteNarrationSubOpen ? 'rotate-180' : ''
+                    }`}
+                    strokeWidth={2}
+                  />
+                </button>
+
+                {quoteNarrationSubOpen && (
+                  <div className="flex flex-col gap-3 border-t border-black/[0.04] bg-white px-3.5 pb-3.5 pt-3 text-[calc(13px*var(--os-font-scale,1))] text-[#3a3a3c]">
+                    <div className="rounded-[14px] bg-[#f7f7f9] p-3 border border-black/[0.04]">
+                      <div className="font-semibold text-[#1d1d1f] mb-1">渲染原理说明</div>
+                      <p className="text-[calc(12.5px*var(--os-font-scale,1))] leading-relaxed text-[#6e6e73]">
+                        线下模式中，被「...」包裹的内容会被解析为旁白叙述，居中显示为斜体灰字，用于环境描写、动作描写、心理活动等。与 "..." 对话气泡搭配使用，营造小说阅读的沉浸感。
+                      </p>
+                    </div>
+                    <div className="rounded-[14px] bg-[#f4f5f8] p-3 border border-black/[0.05]">
+                      <div className="text-[calc(12px*var(--os-font-scale,1))] font-bold text-[#8a8a8f] mb-2">效果实时展示示例</div>
+                      <div className="flex flex-col gap-2">
+                        <div className="text-[calc(11.5px*var(--os-font-scale,1))] font-mono text-[#8a8a8f] bg-white/80 p-2 rounded-[10px]">
+                          输入：\u201c你趴这儿倒是挺沉。\u201d 「嘴角却带了弧度。」
+                        </div>
+                        <div className="flex flex-col gap-2 pt-1">
+                          <div className="self-start rounded-[14px] bg-white px-3.5 py-2 text-[calc(13.5px*var(--os-font-scale,1))] text-[#1c1c1e] shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                            你趴这儿倒是挺沉。
+                          </div>
+                          <p className="text-center text-[calc(12.5px*var(--os-font-scale,1))] italic leading-relaxed text-[#8a8a8f] px-3">
+                            嘴角却带了弧度。
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

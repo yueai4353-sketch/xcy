@@ -34,13 +34,13 @@ function resolvePlaceholders(
 ): string {
   return text
     .replace(/\{\{user\.([a-zA-Z0-9_]+)\}\}/g, (_, key: string) => {
-      return userVars[key]?.trim() || `{{user.${key}}}`;
+      return userVars[key]?.trim() || '';
     })
     .replace(/\{\{char\.([a-zA-Z0-9_]+)\}\}/g, (_, key: string) => {
-      return charVars[key]?.trim() || `{{char.${key}}}`;
+      return charVars[key]?.trim() || '';
     })
-    .replace(/\{\{user\}\}/g, userVars.name?.trim() || 'User')
-    .replace(/\{\{char\}\}/g, charVars.name?.trim() || 'Char');
+    .replace(/\{\{user\}\}/g, userVars.name?.trim() || '')
+    .replace(/\{\{char\}\}/g, charVars.name?.trim() || '');
 }
 
 export function isEntryActiveForContext(
