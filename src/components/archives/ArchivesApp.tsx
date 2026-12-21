@@ -713,9 +713,9 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
   };
 
   return (
-    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f4f4f6] text-[#1d1d1f] px-5 pb-7 pt-11">
+    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f4f4f6] text-[#1d1d1f]">
       {/* Top Frosted Header */}
-      <header className="relative z-20 flex h-[48px] shrink-0 items-center justify-between border-b border-black/[0.04] bg-white/85 px-4 backdrop-blur-md -mx-5 -mt-11 pt-11 mb-2">
+      <header className="relative z-20 flex h-[58px] shrink-0 items-center justify-between border-b border-black/[0.04] bg-white/85 px-4 pt-1 backdrop-blur-md">
         <button
           type="button"
           onClick={onClose}

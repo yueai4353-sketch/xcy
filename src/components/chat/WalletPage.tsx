@@ -608,17 +608,16 @@ export const WalletPage: React.FC<WalletPageProps> = ({
   };
 
   return (
-    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f7f8fa] text-[#1c1c1e] px-5 pb-7 pt-11">
+    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f7f8fa] text-[#1c1c1e]">
       {/* Header */}
-      <header className="flex h-[48px] shrink-0 items-center justify-between px-4 -mx-5 -mt-11 pt-11 mb-2">
+      <header className="flex shrink-0 items-center justify-between px-4 pb-3 pt-9 sm:pt-11">
         <button
           type="button"
           onClick={onBack}
           aria-label="返回微信主页"
-          className="glass-surface flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-[calc(14px*var(--os-font-scale,1))] font-medium text-[#3d4753] transition hover:bg-white/75 active:scale-95"
+          className="flex h-[38px] w-[38px] items-center justify-center rounded-full text-[#4a4d54] transition hover:bg-black/[0.04] active:scale-95"
         >
-          <ChevronLeft className="h-[16px] w-[16px]" strokeWidth={2.2} />
-          <span>返回</span>
+          <ChevronLeft className="h-[22px] w-[22px]" strokeWidth={2.2} />
         </button>
 
         <h1 className="text-[calc(18px*var(--os-font-scale,1))] font-semibold tracking-[0.02em] text-[#45484f]">

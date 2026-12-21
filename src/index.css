@@ -8,9 +8,6 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    overflow: hidden;
-    -ms-overflow-style: none;
-    scrollbar-width: none;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -20,14 +17,6 @@
     -webkit-user-select: none;
     background-color: #ddeaf7;
     color: #3f4854;
-  }
-
-  html::-webkit-scrollbar,
-  body::-webkit-scrollbar,
-  #root::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 0;
   }
 }
 

@@ -69,7 +69,7 @@ const AppTileButton: React.FC<{
       </div>
       {showLabel && (
         <span
-          className="mt-[5px] font-medium leading-none tracking-[0.02em] sm:mt-[7px]"
+          className="mt-[7px] font-medium leading-none tracking-[0.02em]"
           style={{
             color: themePrefs.fontColor,
             fontSize: `${(12 * (themePrefs.fontScale || 100)) / 100}px`,
@@ -205,7 +205,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div
-      className="os-wallpaper animate-os-fade-in relative flex h-full w-full flex-col justify-end overflow-hidden px-[22px] pb-[32px] pt-[28px] sm:px-[24px] sm:pb-[28px] sm:pt-[56px]"
+      className="os-wallpaper animate-os-fade-in relative flex h-full w-full flex-col justify-between overflow-hidden px-[22px] pb-[24px] pt-[50px] sm:px-[24px] sm:pb-[28px] sm:pt-[56px]"
       style={{fontFamily: activeFont?.family}}
     >
       <WallpaperBackdrop prefs={themePrefs} />
@@ -224,7 +224,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             suppressClickRef.current = false;
           }
         }}
-        className="no-scrollbar relative z-10 -mx-[22px] flex min-h-0 flex-1 touch-pan-y select-none flex-col overflow-hidden sm:-mx-[24px]"
+        className="relative z-10 -mx-[22px] flex min-h-0 flex-1 touch-pan-y select-none flex-col overflow-hidden sm:-mx-[24px]"
       >
         <div
           className={`flex h-full w-full will-change-transform ${
@@ -237,9 +237,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
         >
           {/* Page 1 */}
-          <div className="flex h-full w-full shrink-0 flex-col px-[22px] sm:px-[24px]">
+          <div className="flex h-full w-full shrink-0 flex-col justify-between px-[22px] sm:px-[24px]">
             {/* Top Time & Date Widget */}
-            <div className="mt-auto flex flex-col items-center">
+            <div className="flex flex-col items-center">
               <div
                 className="font-medium tracking-[0.05em]"
                 style={{color: fontColor, fontSize: `${17.5 * fontScale}px`}}
@@ -253,7 +253,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {timeText}
               </div>
               <span
-                className="mt-[8px] font-normal tracking-[0.01em] sm:mt-[16px]"
+                className="mt-[16px] font-normal tracking-[0.01em]"
                 style={{
                   color: fontColor,
                   opacity: 0.9,
@@ -265,7 +265,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             {/* Weather & Mood Capsule Widget */}
-            <div className="mb-[24px] mt-[16px] flex flex-col items-center py-0 sm:my-auto sm:py-2">
+            <div className="my-auto flex flex-col items-center py-2">
               <div className="glass-pill flex items-center gap-[8px] rounded-full px-[22px] py-[10px]">
                 <span
                   className="whitespace-nowrap font-medium tracking-[0.07em]"
@@ -282,7 +282,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </span>
               </div>
               <span
-                className="mt-[8px] font-normal tracking-[0.01em] sm:mt-[14px]"
+                className="mt-[14px] font-normal tracking-[0.01em]"
                 style={{
                   color: fontColor,
                   opacity: 0.9,
@@ -294,9 +294,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             {/* Primary Widget + App Grid */}
-            <div className="mb-0 flex flex-col gap-[12px] sm:gap-[20px]">
+            <div className="flex flex-col gap-[20px]">
               {/* Top Section: 2x2 Calendar Widget (left) + 2x2 Apps (right) */}
-              <div className="grid grid-cols-4 gap-x-[16px] gap-y-[12px] sm:gap-y-[16px]">
+              <div className="grid grid-cols-4 gap-x-[16px] gap-y-[16px]">
                 {/* 2x2 Calendar Widget */}
                 <div className="col-span-2 row-span-2 flex flex-col items-center justify-end">
                   <div className="glass-calendar flex min-h-[132px] w-full max-w-[140px] flex-col justify-between rounded-[20px] px-[9px] py-[8px]">
@@ -356,7 +356,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     </div>
                   </div>
                   <span
-                    className="mt-[5px] font-medium leading-none tracking-[0.01em] sm:mt-[7px]"
+                    className="mt-[7px] font-medium leading-none tracking-[0.01em]"
                     style={{
                       color: fontColor,
                       opacity: 0.9,
@@ -393,7 +393,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           {/* Page 2 */}
-          <div className="flex h-full w-full shrink-0 flex-col justify-end px-[22px] sm:justify-start sm:pt-[8px] sm:px-[24px]">
+          <div className="flex h-full w-full shrink-0 flex-col px-[22px] pt-[8px] sm:px-[24px]">
             <div className="grid grid-cols-4 gap-x-[16px] gap-y-[22px]">
               {PAGE2_APPS.map((app) => (
                 <AppTileButton
@@ -427,19 +427,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </div>
 
-      {/* Page Indicator Dots (Pinned to bottom and hidden so Dock stays anchored at bottom) */}
+      {/* Page Indicator Dots */}
       <div
-        className="pointer-events-none absolute bottom-0 left-0 right-0 z-0 flex h-0 items-center justify-center gap-[10px] overflow-hidden opacity-0"
+        className="relative z-10 mb-[18px] mt-[22px] flex items-center justify-center gap-[10px]"
         role="tablist"
         aria-label="桌面分页"
-        aria-hidden="true"
       >
         {Array.from({length: TOTAL_PAGES}).map((_, idx) => (
           <button
             key={idx}
             type="button"
             role="tab"
-            tabIndex={-1}
             aria-selected={page === idx}
             aria-label={`第 ${idx + 1} 页`}
             onClick={() => setPage(idx)}
@@ -453,7 +451,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Bottom Frosted Dock */}
       <nav
         aria-label="常用应用栏"
-        className="glass-dock relative z-10 grid shrink-0 grid-cols-4 gap-x-[16px] rounded-[28px] p-[12px]"
+        className="glass-dock relative z-10 grid grid-cols-4 gap-x-[16px] rounded-[28px] p-[12px]"
       >
         {DOCK_APPS.map((app) => (
           <AppTileButton

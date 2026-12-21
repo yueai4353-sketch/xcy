@@ -728,17 +728,16 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
       : preset.name;
 
   return (
-    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f5f5f7] text-[#1c1c1e] px-5 pb-7 pt-11">
+    <div className="animate-os-app-open relative flex h-full w-full flex-col overflow-hidden bg-[#f5f5f7] text-[#1c1c1e]">
       {/* Sticky Frosted Header */}
-      <header className="relative z-20 flex h-[48px] shrink-0 items-center justify-between border-b border-black/[0.04] bg-white/85 px-4 backdrop-blur-md -mx-5 -mt-11 pt-11 mb-2">
+      <header className="flex h-[56px] shrink-0 items-center justify-between border-b border-black/[0.04] bg-white/88 px-3 pt-1 backdrop-blur-md">
         <button
           type="button"
           onClick={onBack}
           aria-label="返回预设列表"
-          className="glass-surface flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-[calc(14px*var(--os-font-scale,1))] font-medium text-[#3d4753] transition hover:bg-white/75 active:scale-95"
+          className="flex h-[40px] w-[40px] items-center justify-center rounded-full text-[#4e5056] transition hover:bg-black/[0.04] active:scale-95"
         >
-          <ChevronLeft className="h-[16px] w-[16px]" strokeWidth={2.2} />
-          <span>返回</span>
+          <ChevronLeft className="h-[22px] w-[22px]" strokeWidth={2.2} />
         </button>
 
         <h1 className="max-w-[220px] truncate text-[calc(17px*var(--os-font-scale,1))] font-semibold text-[#6e6f75]">

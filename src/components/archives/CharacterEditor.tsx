@@ -310,18 +310,17 @@ export const CharacterEditor: React.FC<CharacterEditorProps> = ({
   return (
     <form
       onSubmit={handleSubmit}
-      className="animate-os-app-open absolute inset-0 z-50 flex flex-col overflow-hidden bg-[#f4f4f6] text-[#1d1d1f] px-5 pb-7 pt-11"
+      className="animate-os-app-open absolute inset-0 z-50 flex flex-col overflow-hidden bg-[#f4f4f6] text-[#1d1d1f]"
     >
       {/* Top Bar */}
-      <header className="flex h-[48px] shrink-0 items-center justify-between bg-[#f4f4f6] px-4 -mx-5 -mt-11 pt-11 mb-2">
+      <header className="flex h-[54px] shrink-0 items-center bg-[#f4f4f6] px-4">
         <button
           type="button"
           onClick={onCancel}
           aria-label="返回角色卷宗"
-          className="glass-surface flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-[calc(14px*var(--os-font-scale,1))] font-medium text-[#3d4753] transition hover:bg-white/75 active:scale-95"
+          className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#e9eaee] text-[#6d6f75] transition hover:bg-[#dfe0e5] active:scale-95"
         >
-          <ChevronLeft className="h-[16px] w-[16px]" strokeWidth={2.2} />
-          <span>返回</span>
+          <ChevronLeft className="h-[19px] w-[19px]" strokeWidth={2.2} />
         </button>
       </header>
 

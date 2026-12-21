@@ -39,7 +39,7 @@ export default function App() {
   return (
     <div className="studio-backdrop flex h-[100vh] w-full items-center justify-center overflow-hidden sm:p-4">
       <div
-        className="relative h-full w-full overflow-hidden bg-[#d6e6f6] sm:h-[min(calc(100vh-32px),844px)] sm:min-h-0 sm:w-[min(calc(100vw-32px),390px)] sm:rounded-[44px] sm:shadow-[0_24px_70px_-20px_rgba(92,126,172,0.38),0_0_0_1px_rgba(255,255,255,0.75)]"
+        className="relative h-full w-full overflow-hidden bg-[#d6e6f6] sm:h-[min(calc(100vh-32px),844px)] sm:w-[min(calc(100vw-32px),390px)] sm:rounded-[44px] sm:shadow-[0_24px_70px_-20px_rgba(92,126,172,0.38),0_0_0_1px_rgba(255,255,255,0.75)]"
         style={{fontFamily: activeFont?.family}}
       >
         {stage === 'splash' && (
