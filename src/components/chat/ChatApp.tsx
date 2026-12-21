@@ -297,6 +297,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   );
   const [showXiaoyouEditor, setShowXiaoyouEditor] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -668,8 +670,15 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
 
   const handleTriggerAiReply = async () => {
     if (!selectedId || isAiGenerating) return;
-    const conv = resolvedConversations.find((c) => c.id === selectedId);
-    if (!conv) return;
+    // Read from ref to get the absolute latest conversations (avoids stale closure on mobile Safari)
+    const latestConvs = conversationsRef.current;
+    const rawConv = latestConvs.find((c) => c.id === selectedId);
+    if (!rawConv) return;
+    // Also get resolved metadata (name, avatar etc.)
+    const conv = resolvedConversations.find((c) => c.id === selectedId) ?? rawConv;
+    const convDisplayName = (conv as {displayName?: string}).displayName || conv.name;
+    // Use the latest messages from raw state, not the potentially stale resolved version
+    const latestMessages = rawConv.messages;
 
     setIsAiGenerating(true);
     try {
@@ -690,7 +699,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       const {modality, presetId} = resolveConversationPresetConfig(activeSettings);
       const activePreset = loadFullPresetById(presetId);
 
-      const recentMsgs: ChatCompletionMessage[] = conv.messages
+      const recentMsgs: ChatCompletionMessage[] = latestMessages
         .filter((m) => (m.text && m.text.trim().length > 0) || m.imageUrl)
         .slice(-contextTurns)
         .map((m) => {
@@ -832,6 +841,12 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
         ];
       }
 
+      // Ensure at least one user message exists (API requires it)
+      const hasUserMsg = apiMessages.some((m) => m.role === 'user');
+      if (!hasUserMsg) {
+        apiMessages.push({role: 'user', content: '你好'});
+      }
+
       const promptSummary = apiMessages
         .map((m) => `[${m.role.toUpperCase()}]\n${typeof m.content === 'string' ? m.content : m.content.map((p) => p.type === 'text' ? p.text : '[图片]').join(' ')}`)
         .join('\n\n');
@@ -844,7 +859,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       if (!result.ok) {
         showToast(result.error);
         appendPromptViewerLog({
-          title: `${conv.displayName} (失败)`,
+          title: `${convDisplayName} (失败)`,
           prompt: promptSummary,
           response: `请求出错：${result.error}`,
         });
@@ -852,7 +867,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       }
 
       appendPromptViewerLog({
-        title: `${conv.displayName}`,
+        title: `${convDisplayName}`,
         prompt: promptSummary,
         response: result.text,
       });
