@@ -25,7 +25,13 @@ import {
   WalletPage,
   WalletState,
 } from './WalletPage';
-import {loadWorldsAsync, loadWorldsSync} from '../../utils/archiveStorage';
+import {
+  loadWorldsAsync,
+  loadWorldsSync,
+  loadFriendsSync,
+  loadFriendsAsync,
+  saveFriendsStorage,
+} from '../../utils/archiveStorage';
 import {
   callChatCompletion,
   loadApiConfigAsync,
@@ -47,12 +53,55 @@ const POV_LABELS: Record<string, string> = {
   third: '第三人称',
 };
 
-function buildSettingsVars(s: ConversationSettings): Record<string, string> {
+function buildSettingsVars(s: ConversationSettings, charTimezone?: string): Record<string, string> {
+  // Compute the AI-perceived time based on timezone settings
+  let aiTimeStr = '';
+  if (!s.disableTimePerception) {
+    const tz = s.aiTimezone ?? 'follow_user';
+    let now: Date;
+    if (s.customTimeEnabled && s.customTimeValue) {
+      now = new Date(s.customTimeValue + (Date.now() - s.customTimeValue));
+    } else {
+      now = new Date();
+    }
+    if (tz === 'follow_user') {
+      aiTimeStr = now.toLocaleString('zh-CN', {hour12: false});
+    } else if (tz === 'follow_char') {
+      const ctz = charTimezone || '系统';
+      const offset = ctz.startsWith('UTC') ? ctz : undefined;
+      if (offset) {
+        const m = /^UTC([+-]\d+(?::\d+)?)$/.exec(offset);
+        if (m) {
+          const hrs = parseFloat(m[1].replace(':', '.'));
+          const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+          const local = new Date(utcMs + hrs * 3600000);
+          aiTimeStr = local.toLocaleString('zh-CN', {hour12: false});
+        } else {
+          aiTimeStr = now.toLocaleString('zh-CN', {hour12: false});
+        }
+      } else {
+        aiTimeStr = now.toLocaleString('zh-CN', {hour12: false});
+      }
+    } else if (tz === 'auto') {
+      aiTimeStr = `${now.toLocaleString('zh-CN', {hour12: false})}（请根据上下文自行判断角色所在时区并推算当地时间）`;
+    } else if (tz.startsWith('UTC')) {
+      const m = /^UTC([+-]\d+(?::\d+)?)$/.exec(tz);
+      if (m) {
+        const hrs = parseFloat(m[1].replace(':', '.'));
+        const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+        const local = new Date(utcMs + hrs * 3600000);
+        aiTimeStr = `${local.toLocaleString('zh-CN', {hour12: false})} (${tz})`;
+      }
+    }
+  }
   return {
     offlineWriteMode: s.offlineWriteMode === 'char_only' ? '仅写 Char' : '双方续写',
     charPov: POV_LABELS[s.charPov ?? 'third'] || '第三人称',
     userPov: POV_LABELS[s.userPov ?? 'second'] || '第二人称',
     minWordCount: s.minWordCount != null ? String(s.minWordCount) : '自由发挥',
+    currentTime: aiTimeStr,
+    disableTimePerception: s.disableTimePerception ? '是' : '否',
+    aiTimezone: s.aiTimezone ?? 'follow_user',
   };
 }
 import {
@@ -119,8 +168,18 @@ interface StoredArchiveWorld {
   characters: StoredArchiveChar[];
 }
 
-const WECHAT_FRIENDS_KEY = 'mini-phone-wechat-friends-v1';
 const XIAOYOU_ARCHIVE_KEY = 'mini-phone-xiaoyou-archive-v1';
+
+let _friendsMutated = false;
+
+function loadSavedAddedFriends(): Conversation[] {
+  return loadFriendsSync<Conversation>() ?? [];
+}
+
+function saveAddedFriends(conversations: Conversation[]): void {
+  _friendsMutated = true;
+  void saveFriendsStorage(conversations);
+}
 
 function createDefaultXiaoyouArchive(): CharacterEditorData {
   return {
@@ -177,30 +236,6 @@ function extractCharsFromWorlds(
     }
   }
   return result;
-}
-
-function loadSavedAddedFriends(): Conversation[] {
-  try {
-    const raw = window.localStorage.getItem(WECHAT_FRIENDS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Conversation[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveAddedFriends(conversations: Conversation[]): void {
-  try {
-    const toSave = conversations.map((c) => ({
-      ...c,
-      avatar:
-        c.avatar && !c.avatar.startsWith('data:') ? c.avatar : '',
-    }));
-    window.localStorage.setItem(WECHAT_FRIENDS_KEY, JSON.stringify(toSave));
-  } catch {
-    // Ignore storage errors
-  }
 }
 
 const INITIAL_CONVERSATIONS: Conversation[] = [
@@ -313,6 +348,17 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       if (!cancelled) {
         setArchiveChars(extractCharsFromWorlds(worlds));
         setArchiveWorlds(worlds ?? []);
+      }
+    });
+    // Hydrate friends / conversations from IndexedDB (may have richer data than localStorage mirror)
+    void loadFriendsAsync<Conversation>().then((idbFriends) => {
+      if (cancelled || _friendsMutated) return;
+      if (idbFriends && idbFriends.length > 0) {
+        const existingIds = new Set(idbFriends.map((c) => c.id));
+        setConversations([
+          ...idbFriends,
+          ...INITIAL_CONVERSATIONS.filter((c) => !existingIds.has(c.id)),
+        ]);
       }
     });
     return () => {
@@ -536,7 +582,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       modality,
       userVars: userVarsPreview,
       charVars,
-      settingsVars: buildSettingsVars(activeSettings),
+      settingsVars: buildSettingsVars(activeSettings, linked?.timezone),
       worldDescription: conv.linkedCharId ? charWorldDescMap.get(conv.linkedCharId) : undefined,
       boundWorldbookIds: activeSettings.worldbookIds,
       chatHistory: recentMsgs,
@@ -771,7 +817,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           modality,
           userVars,
           charVars,
-          settingsVars: buildSettingsVars(activeSettings),
+          settingsVars: buildSettingsVars(activeSettings, linked?.timezone),
           worldDescription: conv.linkedCharId ? charWorldDescMap.get(conv.linkedCharId) : undefined,
           boundWorldbookIds: activeSettings.worldbookIds,
           chatHistory: recentMsgs.map((m) => ({

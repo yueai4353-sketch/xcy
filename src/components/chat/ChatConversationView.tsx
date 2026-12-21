@@ -2303,6 +2303,46 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
               )}
             </div>
 
+            {/* AI Time Perception Card */}
+            <div className="overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.025)]">
+              <div className="px-3.5 py-3">
+                <span className="text-[calc(12.5px*var(--os-font-scale,1))] text-[#8a8a8f]">AI 时间感知</span>
+              </div>
+              <div className="border-t border-[#f0f0f2] px-3.5 py-3 space-y-4">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[calc(14px*var(--os-font-scale,1))] font-semibold text-[#1c1c1e]">停用时间感知</span>
+                    <button type="button" role="switch" aria-checked={settings.disableTimePerception ?? false} onClick={() => onUpdateSettings({disableTimePerception: !(settings.disableTimePerception ?? false)})} className={`relative h-[28px] w-[46px] shrink-0 rounded-full transition-colors duration-200 ${settings.disableTimePerception ? 'bg-[#1f1f1f]' : 'bg-[#e5e5ea]'}`}><span className={`absolute top-[3px] h-[22px] w-[22px] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.16)] transition-transform duration-200 ${settings.disableTimePerception ? 'left-[21px]' : 'left-[3px]'}`} /></button>
+                  </div>
+                  <p className="mt-1 text-[calc(12px*var(--os-font-scale,1))] leading-relaxed text-[#8a8a8f]">开启后 AI 不再感知时间流逝，仅续接上文对话。消息时间戳、定时消息等不受影响。</p>
+                </div>
+                <div className="border-t border-dashed border-[#f0f0f2] pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[calc(14px*var(--os-font-scale,1))] font-semibold text-[#1c1c1e]">AI 所在时区</span>
+                    <select value={settings.aiTimezone ?? 'follow_user'} onChange={(e) => onUpdateSettings({aiTimezone: e.target.value === 'follow_user' ? undefined : e.target.value})} className="min-w-[140px] appearance-none rounded-[10px] border border-[#e5e5ea] bg-white px-3 py-2 pr-7 text-[calc(13.5px*var(--os-font-scale,1))] text-[#1c1c1e] focus:border-[#1c1c1e] focus:outline-none" style={{backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8f' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center'}}>
+                      <option value="follow_user">跟随用户</option>
+                      <option value="follow_char">跟随角色档案</option>
+                      <option value="auto">自行判断（按上下文）</option>
+                      <option value="UTC+8">北京时间 (UTC+8)</option>
+                      <option value="UTC+9">东京时间 (UTC+9)</option>
+                      <option value="UTC+0">伦敦时间 (UTC+0)</option>
+                      <option value="UTC-5">纽约时间 (UTC-5)</option>
+                      <option value="UTC-8">洛杉矶 (UTC-8)</option>
+                      <option value="UTC+5:30">孟买 (UTC+5:30)</option>
+                    </select>
+                  </div>
+                  <p className="mt-1 text-[calc(12px*var(--os-font-scale,1))] leading-relaxed text-[#8a8a8f]">设置后 AI 感知所选时区的当地时间，模拟异地生活</p>
+                </div>
+                <div className="border-t border-dashed border-[#f0f0f2] pt-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[calc(14px*var(--os-font-scale,1))] font-semibold text-[#1c1c1e]">自定义时间</span>
+                    <button type="button" role="switch" aria-checked={settings.customTimeEnabled ?? false} onClick={() => { if (settings.customTimeEnabled) { onUpdateSettings({customTimeEnabled: false}); } else { onUpdateSettings({customTimeEnabled: true, customTimeValue: settings.customTimeValue ?? Date.now()}); } }} className={`relative h-[28px] w-[46px] shrink-0 rounded-full transition-colors duration-200 ${settings.customTimeEnabled ? 'bg-[#1f1f1f]' : 'bg-[#e5e5ea]'}`}><span className={`absolute top-[3px] h-[22px] w-[22px] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.16)] transition-transform duration-200 ${settings.customTimeEnabled ? 'left-[21px]' : 'left-[3px]'}`} /></button>
+                  </div>
+                  <p className="mt-1 text-[calc(12px*var(--os-font-scale,1))] leading-relaxed text-[#8a8a8f]">开启后 AI 感知你设定的时间，设定后会自动走秒。关闭恢复真实时间。</p>
+                </div>
+              </div>
+            </div>
+
             {/* Font & Color Card */}
             <div className="overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.025)]">
               <button type="button" onClick={() => setFontStyleExpanded(!fontStyleExpanded)} className="flex w-full items-center justify-between px-3.5 py-3 transition hover:bg-[#fafafa]">

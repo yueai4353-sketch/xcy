@@ -1,6 +1,7 @@
 export const ARCHIVES_STORAGE_KEY = 'mini-phone-archives-v1';
 export const SAVED_USER_PROFILE_KEY = 'mini-phone-user-profile-v1';
 export const PENDING_PLACE_CHAR_KEY = 'mini-phone-pending-char-v1';
+export const WECHAT_FRIENDS_STORAGE_KEY = 'mini-phone-wechat-friends-v1';
 
 const DB_NAME = 'mini-phone-db';
 const DB_VERSION = 1;
@@ -272,5 +273,39 @@ export async function loadPendingPlaceCharAsync<T>(): Promise<T | null> {
     void idbSet(PENDING_PLACE_CHAR_KEY, localData);
     return localData;
   }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/*  WeChat friends / conversations persistent storage (dual-write)    */
+/* ------------------------------------------------------------------ */
+
+export function loadFriendsSync<T>(): T[] | null {
+  const local = readLocalJson<unknown>(WECHAT_FRIENDS_STORAGE_KEY);
+  return isValidWorldArray<T>(local) ? local : null;
+}
+
+export function saveFriendsStorage<T>(friends: T[]): Promise<boolean> {
+  const localOk = writeLocalJson(WECHAT_FRIENDS_STORAGE_KEY, friends);
+  return idbSet(WECHAT_FRIENDS_STORAGE_KEY, friends).then(
+    (idbOk) => localOk || idbOk,
+  );
+}
+
+export async function loadFriendsAsync<T>(): Promise<T[] | null> {
+  const idbData = await idbGet<unknown>(WECHAT_FRIENDS_STORAGE_KEY);
+  if (isValidWorldArray<T>(idbData)) {
+    // Keep localStorage mirror warm whenever possible
+    writeLocalJson(WECHAT_FRIENDS_STORAGE_KEY, idbData);
+    return idbData;
+  }
+
+  const localData = loadFriendsSync<T>();
+  if (localData) {
+    // Migrate existing localStorage data into IndexedDB
+    void idbSet(WECHAT_FRIENDS_STORAGE_KEY, localData);
+    return localData;
+  }
+
   return null;
 }

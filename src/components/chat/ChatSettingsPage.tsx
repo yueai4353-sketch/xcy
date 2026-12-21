@@ -37,6 +37,11 @@ export interface ConversationSettings {
   userNarrationFontColor?: string;
   actionDescFontSize?: number;
   actionDescFontColor?: string;
+  // AI Time Perception
+  disableTimePerception?: boolean;
+  aiTimezone?: string; // 'follow_user' | 'follow_char' | 'auto' | 'UTC+8' etc.
+  customTimeEnabled?: boolean;
+  customTimeValue?: number; // epoch ms
 }
 
 export interface StoredPresetSummary {
