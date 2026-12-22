@@ -64,6 +64,7 @@ interface ArchiveCharacter {
   photoRatio?: PhotoRatio;
   cardSize?: CardSize;
   personality?: string;
+  persona?: string;
   briefPersona?: string;
   posX?: number;
   posY?: number;
@@ -379,6 +380,7 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
       persona: '',
       personality: '',
       briefPersona: '',
+      signature: '',
     });
   };
 
@@ -395,9 +397,10 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
       timezone: char.timezone || '系统',
       photoRatio: char.photoRatio || '1:1',
       cardSize: char.cardSize || '随机',
-      persona: char.bio === '暂未填写人设简介' ? '' : char.bio,
+      persona: char.persona || (char.bio === '暂未填写人设简介' ? '' : char.bio) || '',
       personality: char.personality || '',
       briefPersona: char.briefPersona || '',
+      signature: char.signature || '',
     });
   };
 
@@ -413,12 +416,14 @@ export const ArchivesApp: React.FC<ArchivesAppProps> = ({onClose}) => {
       bio: data.persona || data.briefPersona || '暂未填写人设简介',
       avatar: data.avatar || undefined,
       wechatId: data.wechatId || undefined,
+      signature: data.signature || undefined,
       updatedAt: data.updatedAt,
       tags: data.tags,
       timezone: data.timezone,
       photoRatio: data.photoRatio,
       cardSize: data.cardSize,
       personality: data.personality || undefined,
+      persona: data.persona || undefined,
       briefPersona: data.briefPersona || undefined,
       createdAt: Date.now(),
     };

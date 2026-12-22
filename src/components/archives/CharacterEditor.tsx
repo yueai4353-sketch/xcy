@@ -12,6 +12,7 @@ export interface CharacterEditorData {
   wechatName: string;
   avatar: string;
   wechatId: string;
+  signature: string;
   updatedAt: string;
   tags: string[];
   timezone: string;
@@ -217,6 +218,7 @@ export const CharacterEditor: React.FC<CharacterEditorProps> = ({
   const [avatarUrlInput, setAvatarUrlInput] = useState('');
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [wechatId, setWechatId] = useState(initialData.wechatId);
+  const [signature, setSignature] = useState(initialData.signature || '');
   const [tagInput, setTagInput] = useState('');
   const [tags, setTags] = useState<string[]>(initialData.tags);
   const [timezone, setTimezone] = useState(initialData.timezone || '系统');
@@ -294,6 +296,7 @@ export const CharacterEditor: React.FC<CharacterEditorProps> = ({
       wechatName: wechatName.trim(),
       avatar,
       wechatId: wechatId.trim(),
+      signature: signature.trim(),
       updatedAt: formatTodayDate(),
       tags,
       timezone,
@@ -398,14 +401,14 @@ export const CharacterEditor: React.FC<CharacterEditorProps> = ({
               htmlFor="char-archive-name"
               className="text-[calc(10.5px*var(--os-font-scale,1))] font-medium tracking-[0.08em] text-[#8a8d94]"
             >
-              角色名称
+              角色姓名
             </label>
             <input
               id="char-archive-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="输入角色名称"
+              placeholder="输入角色姓名"
               className="mt-1 h-[36px] w-full rounded-[2px] border border-dashed border-[#a6a9b0] bg-transparent px-2.5 text-[calc(15px*var(--os-font-scale,1))] font-semibold text-[#1f2329] placeholder-[#9c9fa6] focus:border-[#4b5059] focus:outline-none"
             />
 
@@ -421,6 +424,21 @@ export const CharacterEditor: React.FC<CharacterEditorProps> = ({
               value={wechatName}
               onChange={(e) => setWechatName(e.target.value)}
               placeholder="输入微信名称"
+              className="mt-1 h-[34px] w-full rounded-[2px] border border-dashed border-[#a6a9b0] bg-transparent px-2.5 text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#1f2329] placeholder-[#9c9fa6] focus:border-[#4b5059] focus:outline-none"
+            />
+
+            <label
+              htmlFor="char-archive-signature"
+              className="mt-2 text-[calc(10.5px*var(--os-font-scale,1))] font-medium tracking-[0.08em] text-[#8a8d94]"
+            >
+              个性签名
+            </label>
+            <input
+              id="char-archive-signature"
+              type="text"
+              value={signature}
+              onChange={(e) => setSignature(e.target.value)}
+              placeholder="输入个性签名"
               className="mt-1 h-[34px] w-full rounded-[2px] border border-dashed border-[#a6a9b0] bg-transparent px-2.5 text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#1f2329] placeholder-[#9c9fa6] focus:border-[#4b5059] focus:outline-none"
             />
 

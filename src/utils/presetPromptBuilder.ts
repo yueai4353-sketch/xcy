@@ -5,7 +5,9 @@ import type {
   PromptEntryRole,
   PromptModality,
 } from '../components/preset/PresetDetailPage';
+import {createDefaultPromptEntries} from '../components/preset/PresetDetailPage';
 import {collectActiveWorldbookContent, collectAllActiveWorldbookContent, collectAtmosphereContent} from './worldbookStorage';
+import {formatCompactTimestamp} from './timeUtils';
 
 export interface AssembledPromptMessage {
   id: string;
@@ -25,7 +27,7 @@ export interface BuildPromptOptions {
   settingsVars?: Record<string, string | undefined>;
   worldDescription?: string;
   boundWorldbookIds?: string[];
-  chatHistory?: Array<{role: 'user' | 'assistant'; content: string}>;
+  chatHistory?: Array<{role: 'user' | 'assistant'; content: string; timestamp?: number}>;
 }
 
 function resolvePlaceholders(
@@ -149,9 +151,12 @@ export function buildPresetPromptMessages({
     } else {
       if (entry.id === 'entry-chat-history') {
         chatHistory.forEach((msg, idx) => {
+          const num = idx + 1;
+          const senderLabel = msg.role === 'user' ? '用户' : '角色';
+          const timeTag = msg.timestamp ? ` [${formatCompactTimestamp(msg.timestamp)}]` : '';
           sequentialMessages.push({
             id: `history-${idx}`,
-            title: msg.role === 'user' ? '用户消息' : '角色消息',
+            title: `#${num} ${senderLabel}消息${timeTag}`,
             role: msg.role,
             content: msg.content,
             source: 'history',
@@ -206,20 +211,33 @@ export function resolveConversationPresetConfig(settings?: {
   };
 }
 
+function getBuiltinDefaultPreset(): PresetDetailData {
+  return {
+    id: 'preset-default',
+    name: '默认预设',
+    description: '内置聊天预设，包含线上聊天所需的标准功能条目。',
+    temperature: 0.8,
+    maxTokens: 1024,
+    contextTurns: 16,
+    prompt: '',
+    entries: createDefaultPromptEntries(),
+  };
+}
+
 export function loadFullPresetById(presetId?: string): PresetDetailData | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem('mini-phone-preset-v1');
-    if (!raw) return null;
+    if (!raw) return getBuiltinDefaultPreset();
     const parsed = JSON.parse(raw) as {
       activePresetId?: string;
       presets?: PresetDetailData[];
     };
     const presets = Array.isArray(parsed.presets) ? parsed.presets : [];
-    if (presets.length === 0) return null;
+    if (presets.length === 0) return getBuiltinDefaultPreset();
     const targetId = presetId || parsed.activePresetId;
     return presets.find((p) => p.id === targetId) || presets[0];
   } catch {
-    return null;
+    return getBuiltinDefaultPreset();
   }
 }

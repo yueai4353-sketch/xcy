@@ -189,7 +189,7 @@ export function createDefaultPromptEntries(): PromptEntryItem[] {
       isMarker: true,
       enabled: true,
       content:
-        '[角色档案]\n姓名：{{char.name}}\n微信名称：{{char.wechatName}}\n微信号：{{char.wechatId}}\n标签：{{char.tags}}\n时区：{{char.timezone}}\n一句话简介：{{char.briefPersona}}\n人设背景：{{char.persona}}\n性格特征：{{char.personality}}\n自定义设定：{{char.customSettings}}',
+        '[角色档案]\n姓名：{{char.name}}\n微信名称：{{char.wechatName}}\n微信号：{{char.wechatId}}\n个性签名：{{char.signature}}\n标签：{{char.tags}}\n时区：{{char.timezone}}\n一句话简介：{{char.briefPersona}}\n人设背景：{{char.persona}}\n性格特征：{{char.personality}}\n自定义设定：{{char.customSettings}}',
     },
     {
       id: 'entry-quote-render',
@@ -243,22 +243,9 @@ export function createDefaultPromptEntries(): PromptEntryItem[] {
       depth: 0,
       isMarker: true,
       enabled: true,
-      content: '此标记位插入聊天记录。读取条数由聊天侧边栏「上下文记忆条数」设置控制。',
+      content: '',
     },
-    {
-      id: 'entry-history-messages',
-      title: '历史消息',
-      category: 'marker',
-      categoryLabel: 'Marker',
-      role: 'system',
-      injectMode: 'follow_order',
-      appScope: 'all',
-      modality: 'all',
-      depth: 0,
-      isMarker: true,
-      enabled: true,
-      content: '此标记位插入历史消息摘要。注入数量由聊天侧边栏「记忆注入数量」设置控制。',
-    },
+
     {
       id: 'entry-mind-card',
       title: '心声卡片',
@@ -285,7 +272,7 @@ export function createDefaultPromptEntries(): PromptEntryItem[] {
       depth: 0,
       enabled: true,
       content:
-        '【线下输出格式】\n你正在进行线下见面场景的文字互动，输出必须严格遵循以下包裹格式：\n\n1. 对话：角色说出口的话用中文双引号 "..." 包裹，每句对话独占一段。\n2. 旁白/叙述：环境描写、动作描写、心理活动等叙事性文字用「...」包裹，每段旁白独占一段。\n3. 段间空行：不同段落（对话与旁白之间、旁白与旁白之间）用一个空行分隔，保持呼吸感。\n\n示例输出：\n"你趴这儿倒是挺沉。"\n\n「语气平平的，嘴角却带了一点不太明显的弧度。空出来的左手抬起来，指腹上黑玉扳指微凉，不轻不重地点了一下你的鼻尖。」\n\n"行了，别装睡了。"\n\n注意：\n- 禁止在同一段内混用对话和旁白\n- 旁白内容应细腻生动，体现角色动作、表情、环境氛围\n- 对话简短自然，贴合角色语气',
+        '【线下输出格式】\n你正在进行线下见面场景的文字互动。当前地点：{{settings.offlineLocation}}\n\n输出必须严格遵循以下包裹格式：\n\n1. 对话：角色说出口的话用中文双引号 "..." 包裹，每句对话独占一段。\n2. 旁白/叙述：环境描写、动作描写、心理活动等叙事性文字用「...」包裹，每段旁白独占一段。\n3. 段间空行：不同段落（对话与旁白之间、旁白与旁白之间）用一个空行分隔，保持呼吸感。\n4. 地点变更：当角色行动导致场景地点发生变化时（如出门、移动到另一个房间、外出等），必须在该段旁白后另起一行输出地点变更标记：[地点变更:新地点名称]\n   - 仅在地点确实发生变化时才输出此标记，原地不动不要输出\n   - 新地点名称应简洁明确，如：公寓卧室、咖啡厅、街道、公园长椅\n   - 此标记不会显示在聊天气泡中，仅用于前端自动更新地点信息\n\n示例输出：\n"你趴这儿倒是挺沉。"\n\n「语气平平的，嘴角却带了一点不太明显的弧度。空出来的左手抬起来，指腹上黑玉扳指微凉，不轻不重地点了一下你的鼻尖。」\n\n"行了，别装睡了。"\n\n「他起身走向玄关，拿起挂在衣帽架上的外套，推开了门。」\n\n[地点变更:公寓楼下街道]\n\n注意：\n- 禁止在同一段内混用对话和旁白\n- 旁白内容应细腻生动，体现角色动作、表情、环境氛围\n- 对话简短自然，贴合角色语气\n- 根据剧情合理判断地点是否变化，变化时必须输出地点变更标记',
     },
     {
       id: 'entry-offline-pov-wordcount',

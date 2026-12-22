@@ -28,19 +28,32 @@ import {
 import {
   loadWorldsAsync,
   loadWorldsSync,
+  saveWorldsStorage,
   loadFriendsSync,
   loadFriendsAsync,
   saveFriendsStorage,
+  loadConvMessagesSync,
+  loadConvMessagesAsync,
+  saveConvMessages,
+  removeConvMessages,
 } from '../../utils/archiveStorage';
 import {
   callChatCompletion,
   loadApiConfigAsync,
   loadApiConfigSync,
+  saveApiConfigStore,
+  type ApiConfigStore,
   type ChatCompletionMessage,
   type ChatMessageContentPart,
 } from '../../utils/apiConfigStorage';
-import {removeBubbleFromMessage, parseMindCard} from '../../utils/bubbleParser';
+import {removeBubbleFromMessage, parseMindCard, parseLocationChange} from '../../utils/bubbleParser';
 import {appendPromptViewerLog} from '../../utils/promptViewerStorage';
+import {
+  loadWorldbookStoreAsync,
+  saveWorldbookStore,
+  type WorldbookItem,
+  type WorldbookEntry,
+} from '../../utils/worldbookStorage';
 import {
   buildPresetPromptMessages,
   loadFullPresetById,
@@ -102,6 +115,7 @@ function buildSettingsVars(s: ConversationSettings, charTimezone?: string): Reco
     currentTime: aiTimeStr,
     disableTimePerception: s.disableTimePerception ? '是' : '否',
     aiTimezone: s.aiTimezone ?? 'follow_user',
+    offlineLocation: s.offlineLocation?.trim() || '公寓客厅',
   };
 }
 import {
@@ -153,12 +167,23 @@ interface StoredArchiveChar {
   wechatId?: string;
   avatar?: string;
   bio?: string;
+  signature?: string;
   tags?: string[];
   timezone?: string;
   personality?: string;
   persona?: string;
   briefPersona?: string;
   customSettings?: string;
+  // Fields required for archive canvas rendering
+  role?: string;
+  createdAt?: number;
+  codeId?: string;
+  updatedAt?: string;
+  photoRatio?: string;
+  cardSize?: string;
+  posX?: number;
+  posY?: number;
+  rotation?: number;
 }
 
 interface StoredArchiveWorld {
@@ -172,13 +197,37 @@ const XIAOYOU_ARCHIVE_KEY = 'mini-phone-xiaoyou-archive-v1';
 
 let _friendsMutated = false;
 
+/** Load friends list (metadata only) + hydrate messages from per-conv storage */
 function loadSavedAddedFriends(): Conversation[] {
-  return loadFriendsSync<Conversation>() ?? [];
+  const list = loadFriendsSync<Conversation>() ?? [];
+  // Hydrate messages from individual per-conversation storage
+  return list.map((c) => {
+    const stored = loadConvMessagesSync<ChatMessage>(c.id);
+    // If the loaded friend entry already has messages (legacy format), prefer those
+    // but also migrate them into the per-conv key for future loads.
+    if (c.messages && c.messages.length > 0 && stored.length === 0) {
+      void saveConvMessages(c.id, c.messages);
+      return c; // keep existing messages intact
+    }
+    return {...c, messages: stored.length > 0 ? stored : c.messages ?? []};
+  });
 }
 
+/** Save friends metadata (without messages) + save each conv's messages separately */
 function saveAddedFriends(conversations: Conversation[]): void {
   _friendsMutated = true;
-  void saveFriendsStorage(conversations);
+  // Strip messages from the friend list to keep it small
+  const metaOnly = conversations.map((c) => ({
+    ...c,
+    messages: [] as ChatMessage[],
+  }));
+  void saveFriendsStorage(metaOnly);
+}
+
+/** Save only a single conversation's messages */
+function saveConvMessagesForId(convId: string, messages: ChatMessage[]): void {
+  _friendsMutated = true;
+  void saveConvMessages(convId, messages);
 }
 
 function createDefaultXiaoyouArchive(): CharacterEditorData {
@@ -194,6 +243,7 @@ function createDefaultXiaoyouArchive(): CharacterEditorData {
     timezone: '系统',
     photoRatio: '1:1',
     cardSize: '中',
+    signature: '',
     persona: '',
     personality: '',
     briefPersona: '您的助理',
@@ -332,6 +382,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   );
   const [showXiaoyouEditor, setShowXiaoyouEditor] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const [chatApiStore, setChatApiStore] = useState<ApiConfigStore>(() => loadApiConfigSync());
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -344,6 +395,9 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
         setUserProfile(loaded);
       }
     });
+    void loadApiConfigAsync().then((loaded) => {
+      if (!cancelled) setChatApiStore(loaded);
+    });
     void loadWorldsAsync<StoredArchiveWorld>().then((worlds) => {
       if (!cancelled) {
         setArchiveChars(extractCharsFromWorlds(worlds));
@@ -351,12 +405,26 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       }
     });
     // Hydrate friends / conversations from IndexedDB (may have richer data than localStorage mirror)
-    void loadFriendsAsync<Conversation>().then((idbFriends) => {
+    void loadFriendsAsync<Conversation>().then(async (idbFriends) => {
       if (cancelled || _friendsMutated) return;
       if (idbFriends && idbFriends.length > 0) {
-        const existingIds = new Set(idbFriends.map((c) => c.id));
+        // Load per-conv messages from IDB for each friend
+        const hydrated = await Promise.all(
+          idbFriends.map(async (c) => {
+            const msgs = await loadConvMessagesAsync<ChatMessage>(c.id);
+            if (msgs.length > 0) return {...c, messages: msgs};
+            // Legacy: if the friend entry still has embedded messages, migrate them
+            if (c.messages && c.messages.length > 0) {
+              void saveConvMessages(c.id, c.messages);
+              return c;
+            }
+            return {...c, messages: []};
+          }),
+        );
+        if (cancelled || _friendsMutated) return;
+        const existingIds = new Set(hydrated.map((c) => c.id));
         setConversations([
-          ...idbFriends,
+          ...hydrated,
           ...INITIAL_CONVERSATIONS.filter((c) => !existingIds.has(c.id)),
         ]);
       }
@@ -472,10 +540,9 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           : conv.name;
         const boundAvatar = linked ? linked.avatar ?? conv.avatar : conv.avatar;
         const resolvedSignature =
+          linked?.signature?.trim() ||
           conv.signature ||
-          (linked?.bio && linked.bio !== '暂未填写人设简介'
-            ? linked.bio
-            : undefined);
+          undefined;
         return {
           ...conv,
           name: baseName,
@@ -529,6 +596,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       .map((m) => ({
         role: (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant',
         content: m.imageUrl ? '[图片]' : m.text!.trim(),
+        timestamp: m.timestamp,
       }));
 
     const linked = conv.linkedCharId
@@ -536,10 +604,10 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       : undefined;
 
     const charVars: Record<string, string> = {
-      name: conv.name,
+      name: linked?.name?.trim() || conv.name,
       wechatName: linked?.wechatName?.trim() || conv.name,
       wechatId: linked?.wechatId || conv.wechatId || '',
-      signature: conv.signature || '',
+      signature: linked?.signature?.trim() || conv.signature || '',
       tags: linked?.tags?.length ? linked.tags.join('、') : '',
       timezone: linked?.timezone || '',
       bio:
@@ -620,22 +688,24 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
               }
             : null
           : null;
+        const nextMsgs = [
+          ...c.messages,
+          {
+            id: `m-${Date.now()}`,
+            sender: 'me' as const,
+            text,
+            time: '刚刚',
+            timestamp: Date.now(),
+          },
+        ];
+        saveConvMessagesForId(c.id, nextMsgs);
         return {
           ...c,
           time: '刚刚',
           previewText: text,
           previewHeartColor: undefined,
           activeMagic: nextMagic,
-          messages: [
-            ...c.messages,
-            {
-              id: `m-${Date.now()}`,
-              sender: 'me' as const,
-              text,
-              time: '刚刚',
-              timestamp: Date.now(),
-            },
-          ],
+          messages: nextMsgs,
         };
       });
       saveAddedFriends(next);
@@ -649,22 +719,24 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     setConversations((prev) => {
       const next = prev.map((c) => {
         if (c.id !== selectedId) return c;
+        const nextMsgs = [
+          ...c.messages,
+          {
+            id: `m-${Date.now()}`,
+            sender: 'me' as const,
+            text: `[图片:${dataUrl}]`,
+            imageUrl: dataUrl,
+            time: '刚刚',
+            timestamp: Date.now(),
+          },
+        ];
+        saveConvMessagesForId(c.id, nextMsgs);
         return {
           ...c,
           time: '刚刚',
           previewText: '[图片]',
           previewHeartColor: undefined,
-          messages: [
-            ...c.messages,
-            {
-              id: `m-${Date.now()}`,
-              sender: 'me' as const,
-              text: `[图片:${dataUrl}]`,
-              imageUrl: dataUrl,
-              time: '刚刚',
-              timestamp: Date.now(),
-            },
-          ],
+          messages: nextMsgs,
         };
       });
       saveAddedFriends(next);
@@ -697,6 +769,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           });
         }
         const lastMsg = msgs[msgs.length - 1];
+        saveConvMessagesForId(c.id, msgs);
         return {
           ...c,
           messages: msgs,
@@ -720,6 +793,14 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     const latestConvs = conversationsRef.current;
     const rawConv = latestConvs.find((c) => c.id === selectedId);
     if (!rawConv) return;
+
+    // Work Mode intercept: check the last user message for work-mode commands
+    const lastUserMsg = [...rawConv.messages].reverse().find((m) => m.sender === 'me');
+    if (lastUserMsg?.text) {
+      const intercepted = await handleWorkModeIntercept(lastUserMsg.text, selectedId);
+      if (intercepted) return;
+    }
+
     // Also get resolved metadata (name, avatar etc.)
     const conv = resolvedConversations.find((c) => c.id === selectedId) ?? rawConv;
     const convDisplayName = (conv as {displayName?: string}).displayName || conv.name;
@@ -745,9 +826,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       const {modality, presetId} = resolveConversationPresetConfig(activeSettings);
       const activePreset = loadFullPresetById(presetId);
 
-      const recentMsgs: ChatCompletionMessage[] = latestMessages
+      const filteredMessages = latestMessages
         .filter((m) => (m.text && m.text.trim().length > 0) || m.imageUrl)
-        .slice(-contextTurns)
+        .slice(-contextTurns);
+
+      const recentMsgs: ChatCompletionMessage[] = filteredMessages
         .map((m) => {
           const role = (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant';
           if (m.imageUrl) {
@@ -770,10 +853,10 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
 
         // 构建人设与用户变量（例如 {{char.name}}, {{user.name}} 等酒馆占位符）
         const charVars: Record<string, string> = {
-          name: conv.name,
+          name: linked?.name?.trim() || conv.name,
           wechatName: linked?.wechatName?.trim() || conv.name,
           wechatId: linked?.wechatId || conv.wechatId || '',
-          signature: conv.signature || '',
+          signature: linked?.signature?.trim() || conv.signature || '',
           tags: linked?.tags?.length ? linked.tags.join('、') : '',
           timezone: linked?.timezone || '',
           bio:
@@ -820,9 +903,10 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           settingsVars: buildSettingsVars(activeSettings, linked?.timezone),
           worldDescription: conv.linkedCharId ? charWorldDescMap.get(conv.linkedCharId) : undefined,
           boundWorldbookIds: activeSettings.worldbookIds,
-          chatHistory: recentMsgs.map((m) => ({
-            role: m.role as 'user' | 'assistant',
-            content: typeof m.content === 'string' ? m.content : m.content.filter((p) => p.type === 'text').map((p) => (p as {text: string}).text).join('\n') || '[图片]',
+          chatHistory: filteredMessages.map((m, i) => ({
+            role: (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant',
+            content: typeof recentMsgs[i].content === 'string' ? recentMsgs[i].content as string : (recentMsgs[i].content as ChatMessageContentPart[]).filter((p) => p.type === 'text').map((p) => (p as {text: string}).text).join('\n') || '[图片]',
+            timestamp: m.timestamp,
           })),
         });
 
@@ -924,35 +1008,205 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
         const {mindCard, cleanText} = innerVoiceActive
           ? parseMindCard(result.text)
           : {mindCard: null, cleanText: result.text};
-        const displayText = cleanText || result.text;
+        // Parse location change tag [地点变更:xxx]
+        const {newLocation, cleanText: afterLocation} = parseLocationChange(cleanText || result.text);
+        const displayText = afterLocation || cleanText || result.text;
 
-        const next = prev.map((c) =>
-          c.id === conv.id
-            ? {
-                ...c,
-                time: '刚刚',
-                previewText: displayText,
-                previewHeartColor: undefined,
-                messages: [
-                  ...c.messages,
-                  {
-                    id: `m-${Date.now()}`,
-                    sender: 'them' as const,
-                    text: displayText,
-                    time: '刚刚',
-                    timestamp: Date.now(),
-                    ...(mindCard ? {mindCard} : {}),
-                  },
-                ],
-              }
-            : c,
-        );
+        // Auto-update offline location if AI indicated a change
+        if (newLocation && activeSettings.offlineMode) {
+          const nextSettings = {...chatSettingsMap};
+          nextSettings[conv.id] = {...(nextSettings[conv.id] || {}), offlineLocation: newLocation};
+          setChatSettingsMap(nextSettings);
+          saveAllChatSettings(nextSettings);
+        }
+
+        const next = prev.map((c) => {
+          if (c.id !== conv.id) return c;
+          const nextMsgs = [
+            ...c.messages,
+            {
+              id: `m-${Date.now()}`,
+              sender: 'them' as const,
+              text: displayText,
+              time: '刚刚',
+              timestamp: Date.now(),
+              ...(mindCard ? {mindCard} : {}),
+            },
+          ];
+          saveConvMessagesForId(c.id, nextMsgs);
+          return {
+            ...c,
+            time: '刚刚',
+            previewText: displayText,
+            previewHeartColor: undefined,
+            messages: nextMsgs,
+          };
+        });
         saveAddedFriends(next);
         return next;
       });
     } finally {
       setIsAiGenerating(false);
     }
+  };
+
+  // ---- Work Mode: Archive & Worldbook AI helper ----
+
+  const pushSystemMsg = (cId: string, text: string) => {
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== cId) return c;
+        const nextMsgs = [...c.messages, {id: `m-sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, sender: 'system' as const, text, time: '刚刚', timestamp: Date.now()}];
+        saveConvMessagesForId(c.id, nextMsgs);
+        return {...c, time: '刚刚', previewText: text, previewHeartColor: undefined, messages: nextMsgs};
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+  };
+
+  const pushAiMsg = (cId: string, text: string) => {
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (c.id !== cId) return c;
+        const nextMsgs = [...c.messages, {id: `m-${Date.now()}`, sender: 'them' as const, text, time: '刚刚', timestamp: Date.now(), skipBubbleParse: true}];
+        saveConvMessagesForId(c.id, nextMsgs);
+        return {...c, time: '刚刚', previewText: text, previewHeartColor: undefined, messages: nextMsgs};
+      });
+      saveAddedFriends(next);
+      return next;
+    });
+  };
+
+  const handleWorkModeIntercept = async (userText: string, convId: string): Promise<boolean> => {
+    const settings = chatSettingsMap[convId] || {};
+    if (!settings.workModeEnabled) return false;
+    const isArchiveCmd = settings.archivePermission && /新建.{0,2}角色|创建.{0,2}角色|添加.{0,2}角色|优化.{0,2}角色|修改.{0,2}角色|编辑.{0,2}角色|角色.{0,4}(人设|设定|档案)/i.test(userText);
+    const isWorldbookCmd = settings.worldbookPermission && /新建.{0,2}世界书|添加.{0,2}世界书|创建.{0,2}世界书|修改.{0,2}世界书|编辑.{0,2}世界书|世界书.{0,4}(条目|词条|添加|修改)/i.test(userText);
+    if (!isArchiveCmd && !isWorldbookCmd) return false;
+    setIsAiGenerating(true);
+    try {
+      const apiStore = await loadApiConfigAsync().catch(() => loadApiConfigSync());
+      const scheme = apiStore.schemes.find((s) => s.id === apiStore.activeSchemeId) || apiStore.schemes[0];
+      if (!scheme || !scheme.apiKey.trim()) { showToast('请先在设置中配置 API Key'); return true; }
+      if (isArchiveCmd) await handleWorkModeArchive(userText, convId, scheme);
+      else if (isWorldbookCmd) await handleWorkModeWorldbook(userText, convId, scheme);
+    } catch (err) { pushAiMsg(convId, `⚠️ 工作模式出错：${(err as Error).message}`); } finally { setIsAiGenerating(false); }
+    return true;
+  };
+
+  const handleWorkModeArchive = async (userText: string, convId: string, scheme: import('../../utils/apiConfigStorage').ApiSchemeItem) => {
+    pushSystemMsg(convId, '*🔍 正在读取卷宗角色库...*');
+    await new Promise((r) => setTimeout(r, 600));
+    const latestWorlds = await loadWorldsAsync<StoredArchiveWorld>() ?? [];
+    const allChars: Array<{worldName: string; name: string; role: string; bio: string; persona?: string; id: string}> = [];
+    for (const world of latestWorlds) {
+      for (const c of world.characters) {
+        if (c.kind === 'character' || c.kind === 'npc') {
+          allChars.push({worldName: world.name, name: c.name || '未命名', role: (c as unknown as {role?: string}).role || '角色', bio: c.bio || '', persona: c.persona || '', id: c.id});
+        }
+      }
+    }
+    pushSystemMsg(convId, `*📂 已读取 ${allChars.length} 个角色档案*`);
+    await new Promise((r) => setTimeout(r, 400));
+    const isEdit = /优化|修改|编辑/.test(userText);
+    pushSystemMsg(convId, isEdit ? '*✏️ 正在分析编辑要求...*' : '*✨ 正在生成新角色档案...*');
+    const charSummary = allChars.length > 0
+      ? allChars.map((c) => `【${c.name}】(${c.worldName}) 定位:${c.role}${c.persona ? ` 人设:${c.persona.slice(0, 200)}` : c.bio && c.bio !== '暂未填写人设简介' ? ` 简介:${c.bio.slice(0, 120)}` : ''} id=${c.id}`).join('\n')
+      : '（卷宗中暂无角色）';
+    const targetWorldName = latestWorlds.length > 0 ? latestWorlds[0].name : '默认世界';
+    const sysContent = isEdit
+      ? `你是角色设定助手。用户要求修改/优化已有角色。\n当前卷宗角色：\n${charSummary}\n\n请找到目标角色并输出修改后的完整数据。纯JSON回复，无markdown代码块：\n{"action":"edit","targetCharId":"角色ID","data":{"name":"","wechatName":"","signature":"","tags":[],"persona":"详细人设(至少200字)","personality":"","briefPersona":""},"summary":"修改说明"}`
+      : `你是角色设定助手。用户要求新建角色。\n当前卷宗角色（新角色可能与他们有关联）：\n${charSummary}\n\n请创建完整新角色。如提到与已有角色关系，请参考保持一致。纯JSON回复，无markdown代码块：\n{"action":"create","worldName":"${targetWorldName}","data":{"name":"","wechatName":"","signature":"","tags":[],"persona":"详细人设(至少200字，含性格、背景、外貌、关系、习惯)","personality":"","briefPersona":""},"summary":"创建说明"}`;
+    const apiMsgs: ChatCompletionMessage[] = [{role: 'system', content: sysContent}, {role: 'user', content: userText}];
+    const result = await callChatCompletion(scheme, apiMsgs, {temperature: 0.7, maxTokens: 2048});
+    if (!result.ok) { pushAiMsg(convId, `⚠️ AI 请求失败：${result.error}`); return; }
+    let parsed: {action: string; targetCharId?: string; worldName?: string; data: {name: string; wechatName?: string; signature?: string; tags?: string[]; persona?: string; personality?: string; briefPersona?: string}; summary: string};
+    try { const jt = result.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim(); parsed = JSON.parse(jt); } catch {
+      const jm = result.text.match(/\{[\s\S]*\}/);
+      if (jm) { try { parsed = JSON.parse(jm[0]); } catch { pushAiMsg(convId, `格式有误，请再试一次～\n原始回复：${result.text.slice(0, 400)}`); return; } }
+      else { pushAiMsg(convId, `格式有误，请再试一次～\n原始回复：${result.text.slice(0, 400)}`); return; }
+    }
+    if (!parsed.data?.name) { pushAiMsg(convId, '⚠️ AI 返回的角色数据不完整，请重新描述需求。'); return; }
+    pushSystemMsg(convId, '*💾 正在写入卷宗...*');
+    await new Promise((r) => setTimeout(r, 400));
+    if (parsed.action === 'edit' && parsed.targetCharId) {
+      const rw = await loadWorldsAsync<StoredArchiveWorld>() ?? latestWorlds;
+      const uw = rw.map((w) => ({...w, characters: w.characters.map((c) => c.id !== parsed.targetCharId ? c : {...c, name: parsed.data.name || c.name, wechatName: parsed.data.wechatName || (c as StoredArchiveChar).wechatName, signature: parsed.data.signature || (c as StoredArchiveChar).signature, tags: parsed.data.tags || (c as StoredArchiveChar).tags, persona: parsed.data.persona || (c as StoredArchiveChar).persona, personality: parsed.data.personality || (c as StoredArchiveChar).personality, briefPersona: parsed.data.briefPersona || (c as StoredArchiveChar).briefPersona, bio: parsed.data.persona || parsed.data.briefPersona || c.bio})}));
+      await saveWorldsStorage(uw); setArchiveWorlds(uw); setArchiveChars(extractCharsFromWorlds(uw));
+      pushAiMsg(convId, `✅ 已更新角色「${parsed.data.name}」的档案！\n\n${parsed.summary || ''}\n\n📋 人设摘要：${(parsed.data.persona || '').slice(0, 300)}${(parsed.data.persona || '').length > 300 ? '...' : ''}`);
+    } else {
+      const rw = await loadWorldsAsync<StoredArchiveWorld>() ?? latestWorlds;
+      const codeNum = Math.floor(100 + Math.random() * 900);
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
+      const nc: StoredArchiveChar = {
+        id: `char-${Date.now()}`,
+        kind: 'character',
+        name: parsed.data.name,
+        wechatName: parsed.data.wechatName || parsed.data.name,
+        wechatId: `wx_${Date.now().toString(36)}`,
+        signature: parsed.data.signature || '',
+        tags: parsed.data.tags || [],
+        persona: parsed.data.persona || '',
+        personality: parsed.data.personality || '',
+        briefPersona: parsed.data.briefPersona || '',
+        bio: parsed.data.persona || parsed.data.briefPersona || '暂未填写人设简介',
+        role: (parsed.data.tags && parsed.data.tags[0]) || '主要角色',
+        createdAt: Date.now(),
+        codeId: `CHAR_${codeNum}`,
+        updatedAt: dateStr,
+        photoRatio: '1:1',
+        cardSize: '中',
+        posX: 25 + Math.random() * 50,
+        posY: 25 + Math.random() * 40,
+        rotation: Math.round((Math.random() * 8 - 4) * 10) / 10,
+      };
+      const tw = parsed.worldName || targetWorldName;
+      let placed = false;
+      const uw = rw.map((w) => { if (w.name === tw && !placed) { placed = true; return {...w, characters: [nc, ...w.characters]}; } return w; });
+      if (!placed && uw.length > 0) uw[0] = {...uw[0], characters: [nc, ...uw[0].characters]};
+      await saveWorldsStorage(uw); setArchiveWorlds(uw); setArchiveChars(extractCharsFromWorlds(uw));
+      pushAiMsg(convId, `✅ 新角色「${parsed.data.name}」已添加到「${tw}」！\n\n${parsed.summary || ''}\n\n📋 人设摘要：${(parsed.data.persona || '').slice(0, 300)}${(parsed.data.persona || '').length > 300 ? '...' : ''}\n\n💡 可在「角色卷宗」中查看和编辑完整档案。`);
+    }
+  };
+
+  const handleWorkModeWorldbook = async (userText: string, convId: string, scheme: import('../../utils/apiConfigStorage').ApiSchemeItem) => {
+    pushSystemMsg(convId, '*🔍 正在读取世界书库...*');
+    await new Promise((r) => setTimeout(r, 600));
+    const wbStore = await loadWorldbookStoreAsync();
+    const wbSummary = wbStore.worldbooks.length > 0
+      ? wbStore.worldbooks.map((wb) => `【${wb.name}】${wb.description ? `(${wb.description.slice(0, 60)})` : ''} ${wb.entries.length}个条目：${wb.entries.slice(0, 5).map((e) => e.title).join('、')}${wb.entries.length > 5 ? '...' : ''}`).join('\n')
+      : '（世界书库为空）';
+    pushSystemMsg(convId, `*📚 已读取 ${wbStore.worldbooks.length} 本世界书*`);
+    await new Promise((r) => setTimeout(r, 400));
+    pushSystemMsg(convId, '*✨ 正在生成世界书内容...*');
+    const isEdit = /修改|编辑|优化/.test(userText);
+    const sysContent = `你是世界观设定助手。用户要求${isEdit ? '修改' : '添加'}世界书内容。\n当前世界书库：\n${wbSummary}\n\n纯JSON回复，无markdown代码块：\n{"action":"${isEdit ? 'edit' : 'create'}","targetWorldbookName":"世界书名称","entries":[{"title":"条目标题","keys":["关键词1","关键词2"],"content":"条目内容(100字以上)","triggerMode":"keyword"}],"summary":"说明"}\ntriggerMode可选keyword或constant。`;
+    const apiMsgs: ChatCompletionMessage[] = [{role: 'system', content: sysContent}, {role: 'user', content: userText}];
+    const result = await callChatCompletion(scheme, apiMsgs, {temperature: 0.7, maxTokens: 2048});
+    if (!result.ok) { pushAiMsg(convId, `⚠️ AI 请求失败：${result.error}`); return; }
+    let parsed: {action: string; targetWorldbookName: string; entries: Array<{title: string; keys: string[]; content: string; triggerMode?: string}>; summary: string};
+    try { const jt = result.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim(); parsed = JSON.parse(jt); } catch {
+      const jm = result.text.match(/\{[\s\S]*\}/);
+      if (jm) { try { parsed = JSON.parse(jm[0]); } catch { pushAiMsg(convId, '格式有误，请再试一次～'); return; } }
+      else { pushAiMsg(convId, '格式有误，请再试一次～'); return; }
+    }
+    if (!parsed.entries || parsed.entries.length === 0) { pushAiMsg(convId, '⚠️ AI 返回的世界书条目为空，请重新描述需求。'); return; }
+    pushSystemMsg(convId, '*💾 正在写入世界书...*');
+    await new Promise((r) => setTimeout(r, 400));
+    const rs = await loadWorldbookStoreAsync();
+    const tName = parsed.targetWorldbookName || '新世界书';
+    const existWb = rs.worldbooks.find((wb) => wb.name === tName);
+    const newEntries: WorldbookEntry[] = parsed.entries.map((e, idx) => ({id: `wbe-${Date.now()}-${idx}`, title: e.title || `条目${idx + 1}`, keys: e.keys || [], content: e.content || '', enabled: true, triggerMode: (e.triggerMode === 'constant' ? 'constant' : 'keyword') as 'keyword' | 'constant', appScope: 'all' as const, order: idx, position: 'after_char' as const}));
+    if (existWb) {
+      await saveWorldbookStore({...rs, worldbooks: rs.worldbooks.map((wb) => wb.id === existWb.id ? {...wb, entries: [...wb.entries, ...newEntries], updatedAt: Date.now()} : wb)});
+    } else {
+      const nwb: WorldbookItem = {id: `wb-${Date.now()}`, name: tName, description: parsed.summary || '', groupId: null, enabled: true, entries: newEntries, updatedAt: Date.now()};
+      await saveWorldbookStore({...rs, worldbooks: [...rs.worldbooks, nwb]});
+    }
+    const eTitles = parsed.entries.map((e) => `「${e.title}」`).join('、');
+    pushAiMsg(convId, `✅ 世界书${existWb ? '已更新' : '已创建'}！\n\n📖 ${existWb ? `更新了「${tName}」` : `新建世界书「${tName}」`}\n📝 ${parsed.entries.length} 个条目：${eTitles}\n\n${parsed.summary || ''}\n\n💡 可在「世界书」应用中查看和编辑完整内容。`);
   };
 
   const handleAcceptRedPacket = (messageId: string, rawText: string) => {
@@ -962,13 +1216,13 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
         if (c.id !== selectedId) return c;
         const updatedMsgs = c.messages.map((m) => {
           if (m.id !== messageId || !m.text) return m;
-          // Append :已被接受 to [红包:金额:留言]
           const nextText = m.text.replace(rawText, (match) => {
             if (match.endsWith(':]') || match.endsWith(':已被接受]')) return match;
             return match.slice(0, -1) + ':已被接受]';
           });
           return {...m, text: nextText};
         });
+        saveConvMessagesForId(c.id, updatedMsgs);
         return {
           ...c,
           messages: updatedMsgs,
@@ -983,26 +1237,27 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   const handleAddSystemTip = (tipText: string) => {
     if (!selectedId) return;
     setConversations((prev) => {
-      const next = prev.map((c) =>
-        c.id === selectedId
-          ? {
-              ...c,
-              time: '刚刚',
-              previewText: tipText,
-              previewHeartColor: undefined,
-              messages: [
-                ...c.messages,
-                {
-                  id: `m-${Date.now()}`,
-                  sender: 'system' as const,
-                  text: tipText,
-                  time: '刚刚',
-                  timestamp: Date.now(),
-                },
-              ],
-            }
-          : c,
-      );
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        const nextMsgs = [
+          ...c.messages,
+          {
+            id: `m-${Date.now()}`,
+            sender: 'system' as const,
+            text: tipText,
+            time: '刚刚',
+            timestamp: Date.now(),
+          },
+        ];
+        saveConvMessagesForId(c.id, nextMsgs);
+        return {
+          ...c,
+          time: '刚刚',
+          previewText: tipText,
+          previewHeartColor: undefined,
+          messages: nextMsgs,
+        };
+      });
       saveAddedFriends(next);
       return next;
     });
@@ -1013,11 +1268,13 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     setConversations((prev) => {
       const next = prev.map((c) => {
         if (c.id !== selectedId) return c;
+        const nextMsgs = c.messages.map((m) =>
+          m.id === messageId ? {...m, hideTimestamp: true} : m,
+        );
+        saveConvMessagesForId(c.id, nextMsgs);
         return {
           ...c,
-          messages: c.messages.map((m) =>
-            m.id === messageId ? {...m, hideTimestamp: true} : m,
-          ),
+          messages: nextMsgs,
         };
       });
       saveAddedFriends(next);
@@ -1045,6 +1302,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           remaining = c.messages.filter((m) => m.id !== messageId);
         }
         const lastMsg = remaining[remaining.length - 1];
+        saveConvMessagesForId(c.id, remaining);
         return {
           ...c,
           messages: remaining,
@@ -1079,6 +1337,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           }
         }
         const lastMsg = remaining[remaining.length - 1];
+        saveConvMessagesForId(c.id, remaining);
         return {
           ...c,
           messages: remaining,
@@ -1098,29 +1357,26 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     setConversations((prev) => {
       const next = prev.map((c) => {
         if (c.id !== selectedId) return c;
-        return {
-          ...c,
-          messages: c.messages.map((m) => {
-            if (m.id !== messageId || !m.text) return m;
-            // Replace the old bubble content in the raw text, preserving wrappers
-            // Try "old" → "new", "old" → "new", 「old」→ 「new」, or plain replace
-            let updated = m.text;
-            const escaped = oldText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const wrapRegex = new RegExp(
-              `(\u201c)${escaped}(\u201d)|("${escaped}")|\u300c${escaped}\u300d`,
-            );
-            if (wrapRegex.test(updated)) {
-              updated = updated.replace(wrapRegex, (match, lq, rq) => {
-                if (lq && rq) return `${lq}${newText}${rq}`;
-                if (match.startsWith('"')) return `"${newText}"`;
-                return `\u300c${newText}\u300d`;
-              });
-            } else {
-              updated = updated.replace(oldText, newText);
-            }
-            return {...m, text: updated};
-          }),
-        };
+        const nextMsgs = c.messages.map((m) => {
+          if (m.id !== messageId || !m.text) return m;
+          let updated = m.text;
+          const escaped = oldText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const wrapRegex = new RegExp(
+            `(\u201c)${escaped}(\u201d)|("${escaped}")|\u300c${escaped}\u300d`,
+          );
+          if (wrapRegex.test(updated)) {
+            updated = updated.replace(wrapRegex, (match, lq, rq) => {
+              if (lq && rq) return `${lq}${newText}${rq}`;
+              if (match.startsWith('"')) return `"${newText}"`;
+              return `\u300c${newText}\u300d`;
+            });
+          } else {
+            updated = updated.replace(oldText, newText);
+          }
+          return {...m, text: updated};
+        });
+        saveConvMessagesForId(c.id, nextMsgs);
+        return {...c, messages: nextMsgs};
       });
       saveAddedFriends(next);
       return next;
@@ -1131,26 +1387,27 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   const handleSendHeart = () => {
     if (!selectedId) return;
     setConversations((prev) => {
-      const next = prev.map((c) =>
-        c.id === selectedId
-          ? {
-              ...c,
-              time: '刚刚',
-              previewText: undefined,
-              previewHeartColor: '#e56862',
-              messages: [
-                ...c.messages,
-                {
-                  id: `m-${Date.now()}`,
-                  sender: 'me' as const,
-                  heartColor: '#e56862',
-                  time: '刚刚',
-                  timestamp: Date.now(),
-                },
-              ],
-            }
-          : c,
-      );
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        const nextMsgs = [
+          ...c.messages,
+          {
+            id: `m-${Date.now()}`,
+            sender: 'me' as const,
+            heartColor: '#e56862',
+            time: '刚刚',
+            timestamp: Date.now(),
+          },
+        ];
+        saveConvMessagesForId(c.id, nextMsgs);
+        return {
+          ...c,
+          time: '刚刚',
+          previewText: undefined,
+          previewHeartColor: '#e56862',
+          messages: nextMsgs,
+        };
+      });
       saveAddedFriends(next);
       return next;
     });
@@ -1159,31 +1416,32 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
   const handleSendMagicCard = (card: MagicCardPayload) => {
     if (!selectedId) return;
     setConversations((prev) => {
-      const next = prev.map((c) =>
-        c.id === selectedId
-          ? {
-              ...c,
-              time: '刚刚',
-              previewText: `[魔法卡] ${card.title}`,
-              previewHeartColor: undefined,
-              activeMagic: {
-                id: card.id,
-                title: card.title,
-                description: card.description,
-                remainingTurns: card.turns,
-              },
-              messages: [
-                ...c.messages,
-                {
-                  id: `m-${Date.now()}`,
-                  sender: 'me' as const,
-                  magicCard: card,
-                  time: '刚刚',
-                },
-              ],
-            }
-          : c,
-      );
+      const next = prev.map((c) => {
+        if (c.id !== selectedId) return c;
+        const nextMsgs = [
+          ...c.messages,
+          {
+            id: `m-${Date.now()}`,
+            sender: 'me' as const,
+            magicCard: card,
+            time: '刚刚',
+          },
+        ];
+        saveConvMessagesForId(c.id, nextMsgs);
+        return {
+          ...c,
+          time: '刚刚',
+          previewText: `[魔法卡] ${card.title}`,
+          previewHeartColor: undefined,
+          activeMagic: {
+            id: card.id,
+            title: card.title,
+            description: card.description,
+            remainingTurns: card.turns,
+          },
+          messages: nextMsgs,
+        };
+      });
       saveAddedFriends(next);
       return next;
     });
@@ -1234,6 +1492,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
 
     setConversations((prev) => {
       const next = [newItem, ...prev];
+      saveConvMessagesForId(newItem.id, newItem.messages);
       saveAddedFriends(next);
       return next;
     });
@@ -1343,6 +1602,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
                   }
                 : c,
             );
+            saveConvMessagesForId(selectedConversation.id, []);
             saveAddedFriends(next);
             return next;
           });
@@ -1358,6 +1618,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
                   saveAddedFriends(next);
                   return next;
                 });
+                void removeConvMessages(targetId);
                 setChatSettingsMap((prev) => {
                   const next = {...prev};
                   delete next[targetId];
@@ -1389,6 +1650,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           draft={draft}
           activeMagic={selectedConversation.activeMagic ?? null}
           promptPreviewBlocks={promptPreviewBlocks}
+          apiStore={chatApiStore}
+          onApiStoreChange={(next) => { setChatApiStore(next); void saveApiConfigStore(next); }}
           onDraftChange={setDraft}
           onSendMessage={handleSendMessage}
           onSendImage={handleSendImage}
@@ -1545,7 +1808,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
                           <HeartIcon color={conv.previewHeartColor} />
                         ) : (
                           <span className="truncate text-[calc(13.5px*var(--os-font-scale,1))] text-[#8a8a8f]">
-                            {conv.previewText}
+                            {conv.previewText || conv.signature || ''}
                           </span>
                         )}
                       </div>

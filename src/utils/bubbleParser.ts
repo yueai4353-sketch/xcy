@@ -136,6 +136,25 @@ function escapeRegExp(string: string) {
  * Format: [心声:attire|action|thought|darkSide]
  * Returns the MindCardData and the text with the mind card block removed.
  */
+/**
+ * Parse [地点变更:xxx] from AI response text.
+ * Returns the new location and text with the tag removed.
+ */
+export function parseLocationChange(raw: string): {
+  newLocation: string | null;
+  cleanText: string;
+} {
+  if (!raw) return {newLocation: null, cleanText: raw};
+  const regex = /\[地点变更[:：]([^\]]+?)\]/g;
+  let lastMatch: string | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(raw)) !== null) {
+    lastMatch = m[1]?.trim() || null;
+  }
+  const cleanText = raw.replace(/\[地点变更[:：][^\]]+?\]/g, '').trim();
+  return {newLocation: lastMatch, cleanText};
+}
+
 export function parseMindCard(raw: string): {
   mindCard: MindCardData | null;
   cleanText: string;

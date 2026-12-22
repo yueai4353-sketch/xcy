@@ -42,6 +42,10 @@ export interface ConversationSettings {
   aiTimezone?: string; // 'follow_user' | 'follow_char' | 'auto' | 'UTC+8' etc.
   customTimeEnabled?: boolean;
   customTimeValue?: number; // epoch ms
+  // Work Mode (工作模式)
+  workModeEnabled?: boolean;
+  archivePermission?: boolean;
+  worldbookPermission?: boolean;
 }
 
 export interface StoredPresetSummary {

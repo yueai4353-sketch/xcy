@@ -264,7 +264,7 @@ function buildCharMappings(
       value: record?.codeId,
     },
     {
-      label: '角色名称',
+      label: '角色姓名',
       key: 'name',
       placeholder: '{{char.name}}',
       value: record?.name,
@@ -280,6 +280,12 @@ function buildCharMappings(
       key: 'wechatId',
       placeholder: '{{char.wechatId}}',
       value: record?.wechatId,
+    },
+    {
+      label: '个性签名',
+      key: 'signature',
+      placeholder: '{{char.signature}}',
+      value: record?.signature,
     },
     {
       label: '更新日期',

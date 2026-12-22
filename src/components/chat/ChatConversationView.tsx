@@ -30,6 +30,7 @@ import {
   Trash2,
   User,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -45,6 +46,8 @@ import {formatWechatTimestamp} from '../../utils/timeUtils';
 import {parseBubbleSegments, parseMindCard} from '../../utils/bubbleParser';
 import type {MindCardData} from '../../utils/bubbleParser';
 import type {AssembledPromptMessage} from '../../utils/presetPromptBuilder';
+import type {ApiConfigStore} from '../../utils/apiConfigStorage';
+import {fetchRemoteModels, testApiConnection} from '../../utils/apiConfigStorage';
 
 export interface MagicCardPayload {
   id: string;
@@ -65,6 +68,7 @@ export interface ChatBubbleMessage {
   time: string;
   timestamp?: number;
   hideTimestamp?: boolean;
+  skipBubbleParse?: boolean;
 }
 
 export interface ActiveMagicState {
@@ -103,6 +107,8 @@ interface ChatConversationViewProps {
   onBack: () => void;
   onOpenSettings: () => void;
   onAvatarClick?: () => void;
+  apiStore?: ApiConfigStore;
+  onApiStoreChange?: (next: ApiConfigStore) => void;
 }
 
 const MAGIC_PRESETS: MagicCardPayload[] = [
@@ -264,6 +270,8 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
   onBack,
   onOpenSettings,
   onAvatarClick,
+  apiStore,
+  onApiStoreChange,
 }) => {
   const [composerDrawer, setComposerDrawer] = useState<
     'none' | 'plus' | 'emoji' | 'magic'
@@ -321,6 +329,9 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
   const [rerollPresets, setRerollPresets] = useState<string[]>(() => {
     try { const r = window.localStorage.getItem('mini-phone-reroll-presets'); return r ? JSON.parse(r) : []; } catch { return []; }
   });
+  const [apiFetchedModels, setApiFetchedModels] = useState<string[]>([]);
+  const [apiQuickFeedback, setApiQuickFeedback] = useState<{type: 'ok' | 'info' | 'err'; text: string} | null>(null);
+  const [showWorkModeModal, setShowWorkModeModal] = useState(false);
 
   const listRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -613,8 +624,21 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
           </div>
         </div>
 
-        {/* Right 3 Floating Action Circles */}
+        {/* Right Floating Action Circles */}
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowWorkModeModal(true)}
+            aria-label="工作模式设置"
+            className={`flex h-[36px] w-[36px] items-center justify-center rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition active:scale-95 ${
+              settings.workModeEnabled
+                ? 'bg-[#fff4e6] ring-1 ring-[#f5c77e] text-[#e08c1e]'
+                : 'bg-white text-[#1c1c1e] hover:bg-[#fafafa]'
+            }`}
+          >
+            <Wrench className="h-[16px] w-[16px]" strokeWidth={2} />
+          </button>
+
           <button
             type="button"
             onClick={() => setInCall(true)}
@@ -1186,7 +1210,9 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
         const resolvedMindCard = msg.mindCard || parsedMindCard;
         const aiSegments = msg.heartColor
           ? []
-          : parseBubbleSegments(aiCleanText);
+          : msg.skipBubbleParse
+            ? [{type: 'bubble' as const, text: aiCleanText}]
+            : parseBubbleSegments(aiCleanText);
 
         return (
           <React.Fragment key={msg.id}>
@@ -2237,7 +2263,7 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
               </div>
             </div>
 
-            {/* Generation Parameters Card */}
+            {/* API Quick-Tune Card */}
             <div className="overflow-hidden rounded-[16px] border border-black/[0.06] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.025)]">
               <button
                 type="button"
@@ -2245,7 +2271,7 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
                 className="flex w-full items-center justify-between px-3.5 py-3 transition hover:bg-[#fafafa]"
               >
                 <span className="text-[calc(14.5px*var(--os-font-scale,1))] font-normal text-[#1c1c1e]">
-                  生成参数
+                  API 速调
                 </span>
                 <div className="flex items-center gap-1.5 text-[#c7c7cc]">
                   <span className="mb-[6px] tracking-[2px] leading-none select-none">...</span>
@@ -2258,7 +2284,66 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
 
               {generationParamsExpanded && (
                 <div className="border-t border-[#f0f0f2] pb-3.5 pt-1.5 animate-os-fade-in">
-                  <div className="px-3.5 py-2">
+                  {/* Current API Scheme */}
+                  {apiStore && apiStore.schemes.length > 0 ? (
+                    <div className="px-3.5 py-2">
+                      <span className="text-[calc(12px*var(--os-font-scale,1))] text-[#8a8a8f]">当前 API 方案</span>
+                      <select value={apiStore.activeSchemeId} onChange={(e) => { if (onApiStoreChange) onApiStoreChange({...apiStore, activeSchemeId: e.target.value}); }} className="mt-1.5 h-[38px] w-full appearance-none rounded-[10px] border border-[#e5e5ea] bg-white px-3 pr-7 text-[calc(13.5px*var(--os-font-scale,1))] text-[#1c1c1e] focus:border-[#1c1c1e] focus:outline-none" style={{backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8f' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center'}}>
+                        {apiStore.schemes.map((s) => (<option key={s.id} value={s.id}>{s.name} ({s.model})</option>))}
+                      </select>
+                      {(() => { const a = apiStore.schemes.find((s) => s.id === apiStore.activeSchemeId); return a ? (<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[calc(11.5px*var(--os-font-scale,1))] text-[#8a8a8f]"><span>{a.provider}</span><span>Key: {'•'.repeat(4)}{a.apiKey.slice(-4)}</span></div>) : null; })()}
+                    </div>
+                  ) : (
+                    <div className="px-3.5 py-3 text-center text-[calc(12.5px*var(--os-font-scale,1))] text-[#8a8a8f]">
+                      未配置 API 方案，请前往设置添加
+                    </div>
+                  )}
+
+                  {/* Model quick edit + fetch/test */}
+                  {apiStore && apiStore.schemes.length > 0 && (() => {
+                    const a = apiStore.schemes.find((s) => s.id === apiStore.activeSchemeId);
+                    if (!a) return null;
+                    return (
+                      <div className="px-3.5 py-2 border-t border-[#f0f0f2]">
+                        <span className="text-[calc(12px*var(--os-font-scale,1))] text-[#8a8a8f]">模型名称</span>
+                        {apiFetchedModels.length > 0 ? (
+                          <select value={a.model} onChange={(e) => { if (!onApiStoreChange) return; const ns = apiStore.schemes.map((s) => s.id === a.id ? {...s, model: e.target.value, updatedAt: Date.now()} : s); onApiStoreChange({...apiStore, schemes: ns}); }} className="mt-1.5 h-[38px] w-full appearance-none rounded-[10px] border border-[#e5e5ea] bg-white px-3 pr-7 text-[calc(13.5px*var(--os-font-scale,1))] text-[#1c1c1e] focus:border-[#1c1c1e] focus:outline-none" style={{backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8f' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center'}}>
+                            <option value={a.model}>{a.model}</option>
+                            {apiFetchedModels.filter((m) => m !== a.model).map((m) => (<option key={m} value={m}>{m}</option>))}
+                          </select>
+                        ) : (
+                          <input type="text" value={a.model} onChange={(e) => { if (!onApiStoreChange) return; const ns = apiStore.schemes.map((s) => s.id === a.id ? {...s, model: e.target.value, updatedAt: Date.now()} : s); onApiStoreChange({...apiStore, schemes: ns}); }} className="mt-1.5 h-[38px] w-full rounded-[10px] border border-[#e5e5ea] bg-white px-3 text-[max(16px,calc(13.5px*var(--os-font-scale,1)))] text-[#1c1c1e] focus:border-[#1c1c1e] focus:outline-none" />
+                        )}
+                        <div className="mt-2.5 grid grid-cols-2 gap-2">
+                          <button type="button" onClick={async () => {
+                            setApiQuickFeedback({type: 'info', text: '拉取中…'});
+                            const res = await fetchRemoteModels(a);
+                            if (res.ok && res.models.length > 0) { setApiFetchedModels(res.models); setApiQuickFeedback({type: 'ok', text: `已获取 ${res.models.length} 个模型`}); }
+                            else { setApiFetchedModels([]); setApiQuickFeedback({type: 'err', text: res.error || '拉取失败'}); }
+                          }} className="flex h-[36px] items-center justify-center gap-1.5 rounded-[10px] border border-black/[0.06] bg-white text-[calc(12.5px*var(--os-font-scale,1))] font-medium text-[#1c1c1e] transition active:scale-[0.97]">
+                            <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
+                            <span>拉取模型</span>
+                          </button>
+                          <button type="button" onClick={async () => {
+                            setApiQuickFeedback({type: 'info', text: '测试中…'});
+                            const res = await testApiConnection(a);
+                            setApiQuickFeedback({type: res.ok ? 'ok' : 'err', text: res.message});
+                          }} className="flex h-[36px] items-center justify-center gap-1.5 rounded-[10px] bg-[#22c55e] text-[calc(12.5px*var(--os-font-scale,1))] font-semibold text-white shadow-[0_4px_12px_rgba(34,197,94,0.22)] transition active:scale-[0.97]">
+                            <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2.2} />
+                            <span>测试连接</span>
+                          </button>
+                        </div>
+                        {apiQuickFeedback && (
+                          <div className={`mt-2 rounded-[8px] px-3 py-2 text-[calc(11.5px*var(--os-font-scale,1))] ${apiQuickFeedback.type === 'err' ? 'bg-[#feeceb] text-[#d93025]' : apiQuickFeedback.type === 'ok' ? 'bg-[#e8f8ee] text-[#15803d]' : 'bg-[#f2f2f4] text-[#4a4b50]'}`}>
+                            {apiQuickFeedback.text}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Temperature */}
+                  <div className="px-3.5 py-2 border-t border-[#f0f0f2]">
                     <div className="flex items-center justify-between text-[calc(13px*var(--os-font-scale,1))]">
                       <span className="text-[#4a4b50]">温度</span>
                       <span className="font-mono font-semibold text-[#1c1c1e] tabular-nums">
@@ -2274,27 +2359,6 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
                       onChange={(e) => {
                         const val = Number(e.target.value);
                         onUpdateSettings({temperature: val === 0.8 ? undefined : val});
-                      }}
-                      className="theme-slider mt-2 w-full"
-                    />
-                  </div>
-
-                  <div className="px-3.5 py-2">
-                    <div className="flex items-center justify-between text-[calc(13px*var(--os-font-scale,1))]">
-                      <span className="text-[#4a4b50]">回复长度</span>
-                      <span className="font-mono font-semibold text-[#1c1c1e] tabular-nums">
-                        {settings.maxTokens === undefined ? '1024' : settings.maxTokens}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="256"
-                      max="4096"
-                      step="128"
-                      value={settings.maxTokens ?? 1024}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        onUpdateSettings({maxTokens: val === 1024 ? undefined : val});
                       }}
                       className="theme-slider mt-2 w-full"
                     />
@@ -2782,9 +2846,26 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
               </div>
 
               {/* Render real prompt blocks */}
-              {promptPreviewBlocks && promptPreviewBlocks.length > 0 ? (
-                promptPreviewBlocks.map((block, idx) => {
-                  const blockKey = block.id || `block-${idx}`;
+              {promptPreviewBlocks && promptPreviewBlocks.length > 0 ? (() => {
+                // Group consecutive history blocks into collapsible sections
+                type PBlock = (typeof promptPreviewBlocks)[0];
+                const groups: Array<
+                  | {type: 'single'; block: PBlock; idx: number}
+                  | {type: 'history'; blocks: Array<{block: PBlock; idx: number}>}
+                > = [];
+                promptPreviewBlocks.forEach((block, idx) => {
+                  if (block.source === 'history') {
+                    const last = groups[groups.length - 1];
+                    if (last && last.type === 'history') last.blocks.push({block, idx});
+                    else groups.push({type: 'history', blocks: [{block, idx}]});
+                  } else {
+                    groups.push({type: 'single', block, idx});
+                  }
+                });
+                return groups.map((group, gi) => {
+                  if (group.type === 'single') {
+                    const block = group.block;
+                    const blockKey = block.id || `block-${group.idx}`;
                   const roleBadge =
                     block.role === 'system'
                       ? {bg: 'bg-[#eaf2ff]', text: 'text-[#2d6fe8]', label: 'SYSTEM'}
@@ -2792,11 +2873,9 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
                         ? {bg: 'bg-[#eaf8f0]', text: 'text-[#1e8e50]', label: 'USER'}
                         : {bg: 'bg-[#fef3e6]', text: 'text-[#e67e22]', label: 'ASSISTANT'};
                   const sourceLabel =
-                    block.source === 'history'
-                      ? '聊天记录'
-                      : block.source === 'fixed_depth'
-                        ? `固定深度 D${block.depth ?? 0}`
-                        : '预设条目';
+                    block.source === 'fixed_depth'
+                      ? `固定深度 D${block.depth ?? 0}`
+                      : '预设条目';
                   const isExpanded = expandAllPrompts || expandedBlockIds.has(blockKey);
                   return (
                     <button
@@ -2842,8 +2921,46 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
                       )}
                     </button>
                   );
-                })
-              ) : (
+                  }
+                  // History group card
+                  const groupKey = `history-group-${gi}`;
+                  const count = group.blocks.length;
+                  const isGrpOpen = expandAllPrompts || expandedBlockIds.has(groupKey);
+                  return (
+                    <div key={groupKey} className="w-full rounded-[18px] bg-white p-3.5 shadow-[0_2px_8px_rgba(0,0,0,0.03)] border border-black/[0.04]">
+                      <button type="button" onClick={() => { setExpandedBlockIds((prev) => { const n = new Set(prev); if (n.has(groupKey)) n.delete(groupKey); else n.add(groupKey); return n; }); }} className="w-full flex items-center justify-between text-left">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="shrink-0 rounded-md bg-[#f0eef8] px-2 py-0.5 text-[calc(11px*var(--os-font-scale,1))] font-bold text-[#7c5cbf]">聊天记录</span>
+                          <span className="text-[calc(12px*var(--os-font-scale,1))] text-[#3c3c3e] tabular-nums">共 {count} 条消息</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[calc(10.5px*var(--os-font-scale,1))] text-[#a1a1a6]">{isGrpOpen ? '收起' : '展开'}</span>
+                          <ChevronDown className={`h-3.5 w-3.5 text-[#b0b0b4] transition-transform duration-200 ${isGrpOpen ? 'rotate-180' : ''}`} />
+                        </div>
+                      </button>
+                      {isGrpOpen && (
+                        <div className="mt-2.5 flex flex-col gap-1.5 rounded-[12px] bg-[#f7f7f9] p-2.5 max-h-[320px] overflow-y-auto">
+                          {group.blocks.map(({block: hb, idx: bi}) => {
+                            const rb = hb.role === 'user' ? {bg:'bg-[#eaf8f0]',text:'text-[#1e8e50]',label:'USER'} : {bg:'bg-[#fef3e6]',text:'text-[#e67e22]',label:'ASSISTANT'};
+                            const ik = hb.id || `hb-${bi}`;
+                            const io = expandedBlockIds.has(ik);
+                            return (
+                              <button key={ik} type="button" onClick={() => { setExpandedBlockIds((prev) => { const n = new Set(prev); if (n.has(ik)) n.delete(ik); else n.add(ik); return n; }); }} className="w-full text-left rounded-[10px] bg-white px-3 py-2 transition hover:bg-[#f2f2f5]">
+                                <div className="flex items-center gap-2">
+                                  <span className={`shrink-0 rounded px-1.5 py-px text-[calc(10px*var(--os-font-scale,1))] font-bold ${rb.bg} ${rb.text}`}>{rb.label}</span>
+                                  <span className="text-[calc(11.5px*var(--os-font-scale,1))] text-[#3c3c3e] truncate flex-1">{hb.title}</span>
+                                  <ChevronDown className={`h-3 w-3 shrink-0 text-[#c0c0c4] transition-transform duration-200 ${io ? 'rotate-180' : ''}`} />
+                                </div>
+                                {io && (<div className="mt-1.5 whitespace-pre-wrap break-words text-[calc(12px*var(--os-font-scale,1))] leading-relaxed text-[#2c2d30]">{hb.content}</div>)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                });
+              })() : (
                 <>
                   {/* Fallback: no preset loaded */}
                   <div className="rounded-[18px] bg-white p-3.5 shadow-[0_2px_8px_rgba(0,0,0,0.03)] border border-black/[0.04]">
@@ -2922,9 +3039,12 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (targetDeleteBubble.text) {
-                  setEditBubbleDraft(targetDeleteBubble.text);
-                  setEditBubbleTarget({msgId: targetDeleteBubble.msgId, oldText: targetDeleteBubble.text, isNarration: false});
+                const bubbleText = targetDeleteBubble.text
+                  || messages.find((m) => m.id === targetDeleteBubble.msgId)?.text
+                  || '';
+                if (bubbleText) {
+                  setEditBubbleDraft(bubbleText);
+                  setEditBubbleTarget({msgId: targetDeleteBubble.msgId, oldText: bubbleText, isNarration: false});
                 }
                 setTargetDeleteBubble(null);
               }}
@@ -3359,6 +3479,86 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Work Mode Settings Modal (工作模式弹窗) */}
+      {showWorkModeModal && (() => {
+        const workModeOn = settings.workModeEnabled ?? false;
+        const archivePermOn = settings.archivePermission ?? false;
+        const worldbookPermOn = settings.worldbookPermission ?? false;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-5 backdrop-blur-[2px] animate-os-fade-in"
+            onClick={() => setShowWorkModeModal(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[360px] overflow-hidden rounded-[22px] bg-white shadow-2xl animate-os-fade-in"
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between px-5 pb-2.5 pt-5">
+                <div className="flex items-center gap-2.5">
+                  <div className={`flex h-[34px] w-[34px] items-center justify-center rounded-full ${workModeOn ? 'bg-[#fff4e6] text-[#e08c1e]' : 'bg-[#f3f3f4] text-[#6e6e73]'}`}>
+                    <Wrench className="h-[16px] w-[16px]" strokeWidth={2} />
+                  </div>
+                  <h3 className="text-[calc(17px*var(--os-font-scale,1))] font-bold text-[#1c1c1e]">工作模式</h3>
+                </div>
+                <button type="button" onClick={() => setShowWorkModeModal(false)} aria-label="关闭" className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-[#8a8a8f] transition hover:bg-black/[0.06] hover:text-[#1c1c1e] active:scale-95">
+                  <X className="h-[18px] w-[18px]" strokeWidth={2} />
+                </button>
+              </div>
+              <p className="px-5 pb-3 text-[calc(12.5px*var(--os-font-scale,1))] leading-relaxed text-[#8a8a8f]">开启后，小柚可以根据你的指令编辑内容。工作时会查找、读取系统数据。</p>
+              <div className="h-[1px] bg-black/[0.06]" />
+
+      {/* Work Mode Switches */}
+              <div className="space-y-0 px-1">
+                <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[calc(14.5px*var(--os-font-scale,1))] font-medium text-[#1c1c1e]">工作模式</div>
+                    <div className="mt-0.5 text-[calc(11.5px*var(--os-font-scale,1))] leading-snug text-[#8a8a8f]">让小柚帮你编辑或新建内容</div>
+                  </div>
+                  <button type="button" role="switch" aria-checked={workModeOn} aria-label="工作模式开关" onClick={() => onUpdateSettings({workModeEnabled: !workModeOn})} className={`relative h-[28px] w-[46px] shrink-0 rounded-full transition-colors duration-200 ${workModeOn ? 'bg-[#e08c1e]' : 'bg-[#e5e5ea]'}`}>
+                    <span className={`absolute top-[3px] h-[22px] w-[22px] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.16)] transition-transform duration-200 ${workModeOn ? 'left-[21px]' : 'left-[3px]'}`} />
+                  </button>
+                </div>
+                <div className="mx-4 h-[1px] bg-black/[0.04]" />
+                <div className={`flex items-center justify-between gap-3 px-4 py-3.5 transition-opacity ${workModeOn ? '' : 'opacity-40 pointer-events-none'}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[calc(14.5px*var(--os-font-scale,1))] font-medium text-[#1c1c1e]">卷宗权限</div>
+                    <div className="mt-0.5 text-[calc(11.5px*var(--os-font-scale,1))] leading-snug text-[#8a8a8f]">优化、添加角色卷宗内容</div>
+                  </div>
+                  <button type="button" role="switch" aria-checked={archivePermOn} aria-label="卷宗权限开关" onClick={() => onUpdateSettings({archivePermission: !archivePermOn})} className={`relative h-[28px] w-[46px] shrink-0 rounded-full transition-colors duration-200 ${archivePermOn ? 'bg-[#1f1f1f]' : 'bg-[#e5e5ea]'}`}>
+                    <span className={`absolute top-[3px] h-[22px] w-[22px] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.16)] transition-transform duration-200 ${archivePermOn ? 'left-[21px]' : 'left-[3px]'}`} />
+                  </button>
+                </div>
+                <div className="mx-4 h-[1px] bg-black/[0.04]" />
+                <div className={`flex items-center justify-between gap-3 px-4 py-3.5 transition-opacity ${workModeOn ? '' : 'opacity-40 pointer-events-none'}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[calc(14.5px*var(--os-font-scale,1))] font-medium text-[#1c1c1e]">世界书权限</div>
+                    <div className="mt-0.5 text-[calc(11.5px*var(--os-font-scale,1))] leading-snug text-[#8a8a8f]">修改、添加世界书条目</div>
+                  </div>
+                  <button type="button" role="switch" aria-checked={worldbookPermOn} aria-label="世界书权限开关" onClick={() => onUpdateSettings({worldbookPermission: !worldbookPermOn})} className={`relative h-[28px] w-[46px] shrink-0 rounded-full transition-colors duration-200 ${worldbookPermOn ? 'bg-[#1f1f1f]' : 'bg-[#e5e5ea]'}`}>
+                    <span className={`absolute top-[3px] h-[22px] w-[22px] rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.16)] transition-transform duration-200 ${worldbookPermOn ? 'left-[21px]' : 'left-[3px]'}`} />
+                  </button>
+                </div>
+              </div>
+
+      {/* Work Mode Tip */}
+              {workModeOn && (
+                <div className="mx-5 mb-4 mt-2 rounded-[14px] bg-[#fefaf3] border border-[#f5ddb0] px-4 py-3">
+                  <div className="text-[calc(12px*var(--os-font-scale,1))] font-medium text-[#b07b2a]">⚡ 工作模式已开启</div>
+                  <div className="mt-1 text-[calc(11.5px*var(--os-font-scale,1))] leading-relaxed text-[#c49a4c]">
+                    {archivePermOn && worldbookPermOn ? '小柚可以读取并编辑角色卷宗和世界书内容。'
+                      : archivePermOn ? '小柚可以读取并编辑角色卷宗内容。'
+                      : worldbookPermOn ? '小柚可以读取并编辑世界书内容。'
+                      : '请至少开启一项权限，小柚才能帮你工作。'}
+                  </div>
+                </div>
+              )}
+              {!workModeOn && <div className="h-3" />}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Hidden file input for camera/image */}
       <input

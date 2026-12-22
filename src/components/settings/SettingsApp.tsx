@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bell,
   Check,
@@ -18,6 +18,7 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {usePWAInstall} from '../../hooks/usePWAInstall';
@@ -161,9 +162,11 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     Array<{label: string; bytes: number}>
   >([]);
   const [confirmClearModal, setConfirmClearModal] = useState(false);
+  const [confirmImportModal, setConfirmImportModal] = useState<Record<string, unknown> | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const {isInstallable, isInstalled, isIOS, install} = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -201,7 +204,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
   };
 
   const recomputeStorage = () => {
-    const groups: Array<{label: string; keys: string[]}> = [
+    const groups: Array<{label: string; keys: string[]; keyPrefix?: string}> = [
       {
         label: '卷宗与人设档案',
         keys: [
@@ -217,6 +220,8 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
           'mini-phone-chat-settings-v1',
           'mini-phone-chat-messages-v1',
         ],
+        // Also include per-conversation message keys (mini-phone-chat-msgs-*)
+        keyPrefix: 'mini-phone-chat-msgs-',
       },
       {
         label: '预设配置',
@@ -246,6 +251,21 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
           // Ignore
         }
       }
+      // Count keys matching optional prefix (e.g. per-conversation message stores)
+      if (g.keyPrefix) {
+        const prefix = g.keyPrefix;
+        try {
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const lk = window.localStorage.key(i);
+            if (lk && lk.startsWith(prefix)) {
+              const val = window.localStorage.getItem(lk);
+              if (val) bytes += val.length * 2;
+            }
+          }
+        } catch {
+          // Ignore
+        }
+      }
       return {label: g.label, bytes};
     });
 
@@ -269,35 +289,62 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
-  const handleExportAllBackup = () => {
+  const handleExportAllBackup = async () => {
     const dump: Record<string, unknown> = {};
+    // 1. Collect all localStorage keys (mini-phone-* and other app keys)
     try {
       for (let i = 0; i < window.localStorage.length; i++) {
         const key = window.localStorage.key(i);
-        if (key && key.startsWith('mini-phone-')) {
+        if (key && (key.startsWith('mini-phone-') || key === 'desktop_fullscreen_mode')) {
           const raw = window.localStorage.getItem(key);
           if (raw) {
-            try {
-              dump[key] = JSON.parse(raw);
-            } catch {
-              dump[key] = raw;
-            }
+            try { dump[key] = JSON.parse(raw); } catch { dump[key] = raw; }
           }
         }
       }
-    } catch {
-      // Ignore
-    }
-    const blob = new Blob([JSON.stringify(dump, null, 2)], {
-      type: 'application/json',
-    });
+    } catch { /* Ignore */ }
+
+    // 2. Read ALL keys from IndexedDB (may contain richer data like avatars, chat msgs)
+    try {
+      const db = await new Promise<IDBDatabase | null>((resolve) => {
+        const req = window.indexedDB.open('mini-phone-db', 1);
+        req.onupgradeneeded = () => { const d = req.result; if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv'); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      });
+      if (db) {
+        const allKeys = await new Promise<IDBValidKey[]>((resolve) => {
+          const tx = db.transaction('kv', 'readonly');
+          const store = tx.objectStore('kv');
+          const req = store.getAllKeys();
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve([]);
+        });
+        for (const idbKey of allKeys) {
+          const keyStr = String(idbKey);
+          const val = await new Promise<unknown>((resolve) => {
+            const tx = db.transaction('kv', 'readonly');
+            const req = tx.objectStore('kv').get(idbKey);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(undefined);
+          });
+          if (val !== undefined) {
+            // IDB data is authoritative — overwrite localStorage mirror
+            dump[keyStr] = val;
+          }
+        }
+        db.close();
+      }
+    } catch { /* IndexedDB unavailable — localStorage export is still usable */ }
+
+    const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `mini-phone-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('已导出全量备份 JSON');
+    showToast('已导出完整备份（含 IndexedDB）');
   };
 
   const handleClearCaches = () => {
@@ -309,6 +356,77 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     recomputeStorage();
     setConfirmClearModal(false);
     showToast('已清理临时缓存');
+  };
+
+  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      try {
+        const parsed = JSON.parse(reader.result) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== 'object') {
+          showToast('无效的备份文件');
+          return;
+        }
+        // Check it looks like a valid backup (has at least one mini-phone key)
+        const keys = Object.keys(parsed).filter((k) => k.startsWith('mini-phone-') || k === 'desktop_fullscreen_mode');
+        if (keys.length === 0) {
+          showToast('未找到有效数据，请确认文件来源');
+          return;
+        }
+        setConfirmImportModal(parsed);
+      } catch {
+        showToast('JSON 解析失败，请检查文件格式');
+      }
+    };
+    reader.onerror = () => showToast('文件读取失败');
+    reader.readAsText(file);
+  };
+
+  const handleConfirmImport = async () => {
+    if (!confirmImportModal) return;
+    let count = 0;
+    // 1. Write to localStorage
+    try {
+      for (const [key, value] of Object.entries(confirmImportModal)) {
+        if (!key.startsWith('mini-phone-') && key !== 'desktop_fullscreen_mode') continue;
+        try {
+          window.localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+          count++;
+        } catch { break; }
+      }
+    } catch { /* Ignore */ }
+
+    // 2. Write to IndexedDB for complete restoration
+    try {
+      const db = await new Promise<IDBDatabase | null>((resolve) => {
+        const req = window.indexedDB.open('mini-phone-db', 1);
+        req.onupgradeneeded = () => { const d = req.result; if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv'); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      });
+      if (db) {
+        for (const [key, value] of Object.entries(confirmImportModal)) {
+          if (!key.startsWith('mini-phone-')) continue;
+          await new Promise<void>((resolve) => {
+            try {
+              const tx = db.transaction('kv', 'readwrite');
+              tx.objectStore('kv').put(value, key);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => resolve();
+            } catch { resolve(); }
+          });
+        }
+        db.close();
+      }
+    } catch { /* IndexedDB write failure is non-fatal */ }
+
+    setConfirmImportModal(null);
+    recomputeStorage();
+    showToast(`已导入 ${count} 条数据，刷新页面后生效`);
   };
 
   const generalItems = useMemo(
@@ -1005,6 +1123,22 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
 
             <button
               type="button"
+              onClick={() => importFileRef.current?.click()}
+              className="flex h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#f2f2f4] text-[calc(14.5px*var(--os-font-scale,1))] font-medium text-[#111113] transition hover:bg-[#eaeaee] active:scale-[0.99]"
+            >
+              <Upload className="h-4 w-4" />
+              <span>从备份文件导入数据</span>
+            </button>
+            <input
+              ref={importFileRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={handleImportFileChange}
+            />
+
+            <button
+              type="button"
               onClick={() => setConfirmClearModal(true)}
               className="flex h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#f2f2f4] text-[calc(14.5px*var(--os-font-scale,1))] font-medium text-[#d93025] transition hover:bg-[#feeceb] active:scale-[0.99]"
             >
@@ -1013,6 +1147,38 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             </button>
           </div>
         </div>
+
+        {confirmImportModal && (() => {
+          const keys = Object.keys(confirmImportModal).filter((k) => k.startsWith('mini-phone-') || k === 'desktop_fullscreen_mode');
+          return (
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/35 px-6 backdrop-blur-[2px]">
+              <div className="w-full max-w-[300px] rounded-[24px] bg-white p-5 text-center shadow-2xl">
+                <h3 className="text-[calc(16px*var(--os-font-scale,1))] font-semibold text-[#111113]">
+                  确认导入备份
+                </h3>
+                <p className="mt-2 text-[calc(13px*var(--os-font-scale,1))] leading-relaxed text-[#6e6f75]">
+                  检测到 <span className="font-semibold text-[#111113]">{keys.length}</span> 条数据。导入将覆盖已有的同名本地数据，建议先导出当前数据作为备份。
+                </p>
+                <div className="mt-5 flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmImportModal(null)}
+                    className="h-[40px] flex-1 rounded-full bg-[#f2f2f4] text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#4a4b50]"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmImport}
+                    className="h-[40px] flex-1 rounded-full bg-[#1c1c1e] text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-white"
+                  >
+                    确认导入
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {confirmClearModal && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/35 px-6 backdrop-blur-[2px]">

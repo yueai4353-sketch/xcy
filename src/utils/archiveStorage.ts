@@ -309,3 +309,48 @@ export async function loadFriendsAsync<T>(): Promise<T[] | null> {
 
   return null;
 }
+
+/* ------------------------------------------------------------------ */
+/*  Per-conversation message storage (each conv gets its own key)     */
+/* ------------------------------------------------------------------ */
+
+const CHAT_MSG_PREFIX = 'mini-phone-chat-msgs-';
+
+function chatMsgKey(convId: string): string {
+  return `${CHAT_MSG_PREFIX}${convId}`;
+}
+
+/** Synchronous read from localStorage (fast, used for initial render) */
+export function loadConvMessagesSync<T>(convId: string): T[] {
+  const local = readLocalJson<unknown>(chatMsgKey(convId));
+  return Array.isArray(local) ? (local as T[]) : [];
+}
+
+/** Save messages for a single conversation (dual-write) */
+export function saveConvMessages<T>(convId: string, messages: T[]): Promise<boolean> {
+  const key = chatMsgKey(convId);
+  const localOk = writeLocalJson(key, messages);
+  return idbSet(key, messages).then((idbOk) => localOk || idbOk);
+}
+
+/** Async read – prefers IndexedDB, falls back to localStorage */
+export async function loadConvMessagesAsync<T>(convId: string): Promise<T[]> {
+  const key = chatMsgKey(convId);
+  const idbData = await idbGet<unknown>(key);
+  if (Array.isArray(idbData) && idbData.length > 0) {
+    writeLocalJson(key, idbData);
+    return idbData as T[];
+  }
+  const local = loadConvMessagesSync<T>(convId);
+  if (local.length > 0) {
+    void idbSet(key, local);
+  }
+  return local;
+}
+
+/** Remove message storage for a conversation (called on friend deletion) */
+export function removeConvMessages(convId: string): Promise<boolean> {
+  const key = chatMsgKey(convId);
+  removeLocal(key);
+  return idbRemove(key);
+}
