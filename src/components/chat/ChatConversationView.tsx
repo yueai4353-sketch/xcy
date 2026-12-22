@@ -626,18 +626,20 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
 
         {/* Right Floating Action Circles */}
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setShowWorkModeModal(true)}
-            aria-label="工作模式设置"
-            className={`flex h-[36px] w-[36px] items-center justify-center rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition active:scale-95 ${
-              settings.workModeEnabled
-                ? 'bg-[#fff4e6] ring-1 ring-[#f5c77e] text-[#e08c1e]'
-                : 'bg-white text-[#1c1c1e] hover:bg-[#fafafa]'
-            }`}
-          >
-            <Wrench className="h-[16px] w-[16px]" strokeWidth={2} />
-          </button>
+          {onAvatarClick && (
+            <button
+              type="button"
+              onClick={() => setShowWorkModeModal(true)}
+              aria-label="工作模式设置"
+              className={`flex h-[36px] w-[36px] items-center justify-center rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.06)] transition active:scale-95 ${
+                settings.workModeEnabled
+                  ? 'bg-[#fff4e6] ring-1 ring-[#f5c77e] text-[#e08c1e]'
+                  : 'bg-white text-[#1c1c1e] hover:bg-[#fafafa]'
+              }`}
+            >
+              <Wrench className="h-[16px] w-[16px]" strokeWidth={2} />
+            </button>
+          )}
 
           <button
             type="button"
