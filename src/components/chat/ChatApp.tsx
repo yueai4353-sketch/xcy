@@ -207,10 +207,26 @@ function loadSavedAddedFriends(): Conversation[] {
     // but also migrate them into the per-conv key for future loads.
     if (c.messages && c.messages.length > 0 && stored.length === 0) {
       void saveConvMessages(c.id, c.messages);
-      return c; // keep existing messages intact
+      return {...c, messages: migrateImageMessages(c.messages)};
     }
-    return {...c, messages: stored.length > 0 ? stored : c.messages ?? []};
+    const msgs = stored.length > 0 ? stored : c.messages ?? [];
+    return {...c, messages: migrateImageMessages(msgs)};
   });
+}
+
+/** Migrate legacy [图片:base64...] text into imageUrl + short text */
+function migrateImageMessages(msgs: ChatMessage[]): ChatMessage[] {
+  let dirty = false;
+  const migrated = msgs.map((m) => {
+    if (!m.text) return m;
+    const imgMatch = /^\[图片:(data:image\/[^\]]+)\]$/.exec(m.text);
+    if (imgMatch) {
+      dirty = true;
+      return {...m, text: '[图片]', imageUrl: m.imageUrl || imgMatch[1]};
+    }
+    return m;
+  });
+  return dirty ? migrated : msgs;
 }
 
 /** Save friends metadata (without messages) + save each conv's messages separately */
@@ -412,11 +428,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
         const hydrated = await Promise.all(
           idbFriends.map(async (c) => {
             const msgs = await loadConvMessagesAsync<ChatMessage>(c.id);
-            if (msgs.length > 0) return {...c, messages: msgs};
+            if (msgs.length > 0) return {...c, messages: migrateImageMessages(msgs)};
             // Legacy: if the friend entry still has embedded messages, migrate them
             if (c.messages && c.messages.length > 0) {
               void saveConvMessages(c.id, c.messages);
-              return c;
+              return {...c, messages: migrateImageMessages(c.messages)};
             }
             return {...c, messages: []};
           }),
@@ -724,7 +740,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           {
             id: `m-${Date.now()}`,
             sender: 'me' as const,
-            text: `[图片:${dataUrl}]`,
+            text: '[图片]',
             imageUrl: dataUrl,
             time: '刚刚',
             timestamp: Date.now(),
@@ -835,7 +851,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           const role = (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant';
           if (m.imageUrl) {
             const parts: ChatMessageContentPart[] = [{type: 'image_url', image_url: {url: m.imageUrl}}];
-            const plainText = (m.text || '').replace(/^\[图片:[^\]]*\]$/, '').trim();
+            const plainText = (m.text || '').replace(/^\[图片(?::[^\]]*)?\]$/, '').trim();
             if (plainText) parts.unshift({type: 'text', text: plainText});
             else parts.unshift({type: 'text', text: '(用户发送了一张图片)'});
             return {role, content: parts};
@@ -1002,49 +1018,43 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
         response: result.text,
       });
 
-      setConversations((prev) => {
-        // Parse mind card from AI response if innerVoice is enabled
-        const innerVoiceActive = activeSettings.innerVoiceEnabled !== false;
-        const {mindCard, cleanText} = innerVoiceActive
-          ? parseMindCard(result.text)
-          : {mindCard: null, cleanText: result.text};
-        // Parse location change tag [地点变更:xxx]
-        const {newLocation, cleanText: afterLocation} = parseLocationChange(cleanText || result.text);
-        const displayText = afterLocation || cleanText || result.text;
+      // Parse AI response BEFORE state update so we can persist immediately
+      const innerVoiceActive = activeSettings.innerVoiceEnabled !== false;
+      const {mindCard, cleanText} = innerVoiceActive
+        ? parseMindCard(result.text)
+        : {mindCard: null, cleanText: result.text};
+      const {newLocation, cleanText: afterLocation} = parseLocationChange(cleanText || result.text);
+      const displayText = afterLocation || cleanText || result.text;
 
-        // Auto-update offline location if AI indicated a change
-        if (newLocation && activeSettings.offlineMode) {
-          const nextSettings = {...chatSettingsMap};
-          nextSettings[conv.id] = {...(nextSettings[conv.id] || {}), offlineLocation: newLocation};
-          setChatSettingsMap(nextSettings);
-          saveAllChatSettings(nextSettings);
-        }
+      // Auto-update offline location if AI indicated a change
+      if (newLocation && activeSettings.offlineMode) {
+        const nextSettings = {...chatSettingsMap};
+        nextSettings[conv.id] = {...(nextSettings[conv.id] || {}), offlineLocation: newLocation};
+        setChatSettingsMap(nextSettings);
+        saveAllChatSettings(nextSettings);
+      }
 
-        const next = prev.map((c) => {
-          if (c.id !== conv.id) return c;
-          const nextMsgs = [
-            ...c.messages,
-            {
-              id: `m-${Date.now()}`,
-              sender: 'them' as const,
-              text: displayText,
-              time: '刚刚',
-              timestamp: Date.now(),
-              ...(mindCard ? {mindCard} : {}),
-            },
-          ];
-          saveConvMessagesForId(c.id, nextMsgs);
-          return {
-            ...c,
-            time: '刚刚',
-            previewText: displayText,
-            previewHeartColor: undefined,
-            messages: nextMsgs,
-          };
-        });
-        saveAddedFriends(next);
-        return next;
-      });
+      const aiMsg: ChatMessage = {
+        id: `m-${Date.now()}`,
+        sender: 'them' as const,
+        text: displayText,
+        time: '刚刚',
+        timestamp: Date.now(),
+        ...(mindCard ? {mindCard} : {}),
+      };
+
+      // *** Persist to storage FIRST (survives component unmount) ***
+      const latestMsgs = conversationsRef.current.find((c) => c.id === conv.id)?.messages ?? [];
+      const persistedMsgs = [...latestMsgs, aiMsg];
+      saveConvMessagesForId(conv.id, persistedMsgs);
+      // Also update friends metadata
+      const persistedFriends = conversationsRef.current.map((c) =>
+        c.id !== conv.id ? c : {...c, time: '刚刚', previewText: displayText, previewHeartColor: undefined, messages: persistedMsgs},
+      );
+      saveAddedFriends(persistedFriends);
+
+      // Then update React state (may be skipped if component unmounted)
+      setConversations(persistedFriends);
     } finally {
       setIsAiGenerating(false);
     }

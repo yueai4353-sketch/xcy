@@ -938,7 +938,7 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
                     onPointerDown={() => {
                       if (longPressTimerRef.current !== null) clearTimeout(longPressTimerRef.current);
                       longPressTimerRef.current = window.setTimeout(() => {
-                        setTargetDeleteBubble({msgId: msg.id, text: msg.text});
+                        setTargetDeleteBubble({msgId: msg.id});
                         longPressTimerRef.current = null;
                       }, 550);
                     }}

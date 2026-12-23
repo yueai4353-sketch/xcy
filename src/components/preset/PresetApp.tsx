@@ -667,9 +667,8 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
       ...source,
       id: `preset-${Date.now()}`,
       name: `${source.name} 副本`,
-      entries: (source.entries ?? createDefaultPromptEntries()).map((e, i) => ({
+      entries: (source.entries ?? createDefaultPromptEntries()).map((e) => ({
         ...e,
-        id: `entry-copy-${Date.now()}-${i}`,
       })),
     };
     setStore((prev) => ({
