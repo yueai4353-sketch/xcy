@@ -326,10 +326,29 @@ export function loadConvMessagesSync<T>(convId: string): T[] {
   return Array.isArray(local) ? (local as T[]) : [];
 }
 
+/**
+ * Strip large base64 imageUrl values from messages before writing to
+ * localStorage.  This prevents a single image from blowing through the ~5 MB
+ * localStorage quota and silently dropping **all** subsequent messages.
+ * The full data is always persisted in IndexedDB (which has much larger
+ * limits), so images are recovered on the next async hydration.
+ */
+function stripLargeImageUrls<T>(messages: T[]): T[] {
+  return messages.map((m) => {
+    const msg = m as Record<string, unknown>;
+    if (typeof msg.imageUrl === 'string' && (msg.imageUrl as string).length > 256) {
+      return {...msg, imageUrl: '__idb_image__'} as unknown as T;
+    }
+    return m;
+  });
+}
+
 /** Save messages for a single conversation (dual-write) */
 export function saveConvMessages<T>(convId: string, messages: T[]): Promise<boolean> {
   const key = chatMsgKey(convId);
-  const localOk = writeLocalJson(key, messages);
+  // Write a lightweight copy to localStorage (no large base64 blobs)
+  const localOk = writeLocalJson(key, stripLargeImageUrls(messages));
+  // Write full data (with images) to IndexedDB
   return idbSet(key, messages).then((idbOk) => localOk || idbOk);
 }
 
@@ -338,7 +357,8 @@ export async function loadConvMessagesAsync<T>(convId: string): Promise<T[]> {
   const key = chatMsgKey(convId);
   const idbData = await idbGet<unknown>(key);
   if (Array.isArray(idbData) && idbData.length > 0) {
-    writeLocalJson(key, idbData);
+    // Mirror to localStorage but strip large images to stay within quota
+    writeLocalJson(key, stripLargeImageUrls(idbData as T[]));
     return idbData as T[];
   }
   const local = loadConvMessagesSync<T>(convId);

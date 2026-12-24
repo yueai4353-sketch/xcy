@@ -406,6 +406,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
 
   useEffect(() => {
     let cancelled = false;
+    // Reset the mutation guard so that the IDB async hydration below can run.
+    // Without this, a previous session's mutations would permanently block IDB
+    // recovery – e.g. image messages whose base64 data was stripped from
+    // localStorage would never be restored from IndexedDB.
+    _friendsMutated = false;
     void loadActiveUserProfileAsync().then((loaded) => {
       if (!cancelled && loaded) {
         setUserProfile(loaded);
@@ -607,11 +612,11 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
 
     const contextTurns = activeSettings.memoryMessageCount ?? 300;
     const recentMsgs = conv.messages
-      .filter((m) => (m.text && m.text.trim().length > 0) || m.imageUrl)
+      .filter((m) => (m.text && m.text.trim().length > 0) || (m.imageUrl && m.imageUrl !== '__idb_image__'))
       .slice(-contextTurns)
       .map((m) => ({
         role: (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant',
-        content: m.imageUrl ? '[图片]' : m.text!.trim(),
+        content: (m.imageUrl && m.imageUrl !== '__idb_image__') ? '[图片]' : m.text!.trim(),
         timestamp: m.timestamp,
       }));
 
@@ -843,13 +848,13 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       const activePreset = loadFullPresetById(presetId);
 
       const filteredMessages = latestMessages
-        .filter((m) => (m.text && m.text.trim().length > 0) || m.imageUrl)
+        .filter((m) => (m.text && m.text.trim().length > 0) || (m.imageUrl && m.imageUrl !== '__idb_image__'))
         .slice(-contextTurns);
 
       const recentMsgs: ChatCompletionMessage[] = filteredMessages
         .map((m) => {
           const role = (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant';
-          if (m.imageUrl) {
+          if (m.imageUrl && m.imageUrl !== '__idb_image__') {
             const parts: ChatMessageContentPart[] = [{type: 'image_url', image_url: {url: m.imageUrl}}];
             const plainText = (m.text || '').replace(/^\[图片(?::[^\]]*)?\]$/, '').trim();
             if (plainText) parts.unshift({type: 'text', text: plainText});
@@ -1651,6 +1656,7 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
     return (
       <>
         <ChatConversationView
+          contactId={selectedConversation.id}
           contactName={selectedConversation.displayName}
           contactAvatar={selectedConversation.avatar}
           contactStatus={selectedConversation.statusText}

@@ -291,6 +291,53 @@ export function createDefaultPromptEntries(): PromptEntryItem[] {
   ];
 }
 
+export function createMemorySummarizeEntries(): PromptEntryItem[] {
+  return [
+    {
+      id: 'entry-mem-system',
+      title: '记忆总结系统指令',
+      category: 'chat',
+      categoryLabel: '记忆 · 总结',
+      role: 'system',
+      injectMode: 'follow_order',
+      appScope: 'all',
+      modality: 'all',
+      depth: 0,
+      enabled: true,
+      content:
+        '你是一个五层记忆系统的总结引擎。你的任务是将一段聊天记录转化为结构化的情节记忆摘要。\n\n## 输出要求\n请严格按照以下JSON格式输出，不要输出任何其他内容：\n```json\n{\n  "summary": "100-200字的情节摘要，包含关键事件、对话要点和情境",\n  "emotionalTone": "主导情绪（如：开心、伤感、暧昧、争吵、平淡、紧张、温馨）",\n  "importance": 1到10的整数，衡量这段交互对关系发展的重要性,\n  "relationshipImpact": -3到3的整数，正数表示关系拉近，负数表示疏远，0表示无明显变化,\n  "emotionalIntensity": 0到10的整数，情绪波动强度,\n  "tags": ["关键词1", "关键词2"],\n  "coreCandidate": true或false，当importance>=8时建议为true,\n  "coreReason": "如果coreCandidate为true，解释为什么这是核心记忆"\n}\n```\n\n## 总结原则\n- 以{{char}}的第一人称视角总结（"我"是{{char}}，"对方/ta"是{{user}}）\n- 保留具体细节：时间、地点、人物的关键行为和话语\n- 捕捉情绪转折点和关系微妙变化\n- 重要承诺、约定、秘密必须记录\n- 冲突、和好、表白、分享秘密等高光时刻应标注较高importance\n- 日常闲聊保持importance在3-5之间\n- 保持客观，不添加原文没有的信息',
+    },
+    {
+      id: 'entry-mem-user-context',
+      title: '用户与角色上下文',
+      category: 'chat',
+      categoryLabel: '记忆 · 总结',
+      role: 'system',
+      injectMode: 'follow_order',
+      appScope: 'all',
+      modality: 'all',
+      depth: 0,
+      enabled: true,
+      content:
+        '当前总结的对话发生在 {{user.name}} 和 {{char.name}} 之间。\n角色简介：{{char.briefPersona}}\n用户简介：{{user.bio}}',
+    },
+    {
+      id: 'entry-mem-chat-history',
+      title: '聊天历史',
+      category: 'marker',
+      categoryLabel: 'Marker',
+      role: 'system',
+      injectMode: 'follow_order',
+      appScope: 'all',
+      modality: 'all',
+      depth: 0,
+      isMarker: true,
+      enabled: true,
+      content: '',
+    },
+  ];
+}
+
 const ROLE_LABELS: Record<PromptEntryRole, string> = {
   system: 'System',
   user: 'User',

@@ -47,7 +47,9 @@ import {parseBubbleSegments, parseMindCard} from '../../utils/bubbleParser';
 import type {MindCardData} from '../../utils/bubbleParser';
 import type {AssembledPromptMessage} from '../../utils/presetPromptBuilder';
 import type {ApiConfigStore} from '../../utils/apiConfigStorage';
-import {fetchRemoteModels, testApiConnection} from '../../utils/apiConfigStorage';
+import {callChatCompletion, fetchRemoteModels, testApiConnection} from '../../utils/apiConfigStorage';
+import {loadFullPresetById} from '../../utils/presetPromptBuilder';
+import {addEpisodicMemory, addCoreMemory, genMemId, toDateStr} from '../../utils/memoryStorage';
 
 export interface MagicCardPayload {
   id: string;
@@ -79,6 +81,7 @@ export interface ActiveMagicState {
 }
 
 interface ChatConversationViewProps {
+  contactId?: string;
   contactName: string;
   contactAvatar: string;
   contactStatus: string;
@@ -242,6 +245,7 @@ function formatCallDuration(seconds: number): string {
 }
 
 export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
+  contactId,
   contactName,
   contactAvatar,
   contactStatus,
@@ -332,6 +336,99 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
   const [apiFetchedModels, setApiFetchedModels] = useState<string[]>([]);
   const [apiQuickFeedback, setApiQuickFeedback] = useState<{type: 'ok' | 'info' | 'err'; text: string} | null>(null);
   const [showWorkModeModal, setShowWorkModeModal] = useState(false);
+  const [isSummarizing, setIsSummarizing] = useState(false);
+  const summarizedUpTo = settings.summarizedUpTo ?? 0;
+  const batchSize = settings.autoSummarizeTrigger ?? 200;
+  const totalMsgs = messages.length;
+  const pending = Math.max(0, totalMsgs - summarizedUpTo);
+
+  const handleSummarizeBatch = async (all = false) => {
+    if (!contactId || !apiStore || isSummarizing) return;
+    const scheme = apiStore.schemes.find(s => s.id === apiStore.activeSchemeId) || apiStore.schemes[0];
+    if (!scheme?.apiKey?.trim()) return;
+
+    // Load the memory summarization preset (user-editable via preset app)
+    const memPreset = loadFullPresetById('preset-memory-summarize');
+    if (!memPreset?.entries?.length) return;
+
+    // Build system prompt from preset entries (replace {{char}}/{{user}} placeholders)
+    const sysEntries = memPreset.entries
+      .filter(e => e.enabled && e.role === 'system' && !e.isMarker)
+      .map(e => e.content
+        .replace(/\{\{char\.name\}\}/g, contactName)
+        .replace(/\{\{char\.briefPersona\}\}/g, '')
+        .replace(/\{\{char\}\}/g, contactName)
+        .replace(/\{\{user\.name\}\}/g, '用户')
+        .replace(/\{\{user\.bio\}\}/g, '')
+        .replace(/\{\{user\}\}/g, '用户')
+      );
+    const sysPrompt = sysEntries.join('\n\n');
+
+    setIsSummarizing(true);
+    try {
+      let cursor = summarizedUpTo;
+      const end = all ? totalMsgs : Math.min(cursor + batchSize, totalMsgs);
+      while (cursor < end) {
+        const sliceEnd = Math.min(cursor + batchSize, end);
+        const batch = messages.slice(cursor, sliceEnd).filter(m => m.text?.trim() && m.sender !== 'system');
+        if (batch.length === 0) { cursor = sliceEnd; onUpdateSettings({summarizedUpTo: sliceEnd}); continue; }
+        const transcript = batch.map(m => `${m.sender === 'me' ? '用户' : contactName}: ${m.text}`).join('\n');
+        const result = await callChatCompletion(scheme, [
+          {role: 'system', content: sysPrompt},
+          {role: 'user', content: transcript},
+        ], {temperature: memPreset.temperature ?? 0.3, maxTokens: memPreset.maxTokens ?? 1024});
+
+        if (result.ok && result.text.trim()) {
+          const firstTs = batch[0]?.timestamp ?? Date.now();
+          // Try to parse structured JSON response
+          let summary = result.text.trim();
+          let emotionalTone: string | undefined;
+          let importance = 5;
+          let relationshipImpact: number | undefined;
+          let emotionalIntensity: number | undefined;
+          let tags: string[] | undefined;
+          let coreCandidate = false;
+          let coreReason: string | undefined;
+          try {
+            const jsonMatch = /\{[\s\S]*\}/.exec(summary);
+            if (jsonMatch) {
+              const parsed = JSON.parse(jsonMatch[0]);
+              if (parsed.summary) summary = parsed.summary;
+              if (parsed.emotionalTone) emotionalTone = parsed.emotionalTone;
+              if (typeof parsed.importance === 'number') importance = Math.max(1, Math.min(10, parsed.importance));
+              if (typeof parsed.relationshipImpact === 'number') relationshipImpact = parsed.relationshipImpact;
+              if (typeof parsed.emotionalIntensity === 'number') emotionalIntensity = parsed.emotionalIntensity;
+              if (Array.isArray(parsed.tags)) tags = parsed.tags;
+              if (parsed.coreCandidate) coreCandidate = true;
+              if (parsed.coreReason) coreReason = parsed.coreReason;
+            }
+          } catch { /* use raw text as summary */ }
+
+          const stability = 10 + importance * 4 + (emotionalIntensity ?? 0) * 2;
+          const memId = genMemId('ep');
+          addEpisodicMemory(contactId, {
+            id: memId, contactId, content: summary,
+            date: toDateStr(firstTs), importance, stability,
+            recallCount: 0, archived: false, coreWorthy: coreCandidate,
+            emotionalTone, tags, messageCount: batch.length,
+            relationshipImpact, emotionalIntensity, createdAt: firstTs,
+          });
+          // Auto-promote to core if AI flagged it
+          if (coreCandidate && importance >= 8) {
+            addCoreMemory(contactId, {
+              id: genMemId('core'), contactId, content: summary,
+              reason: coreReason || '高重要性情节自动晋升',
+              sourceEpisodicId: memId, importance, tags, createdAt: firstTs,
+            });
+          }
+        }
+        cursor = sliceEnd;
+        onUpdateSettings({summarizedUpTo: cursor});
+      }
+    } finally {
+      setIsSummarizing(false);
+    }
+  };
 
   const listRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -928,8 +1025,9 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
         }
 
         if (msg.sender === 'me') {
-          // Image message
+          // Image message (real data or placeholder waiting for IDB hydration)
           if (msg.imageUrl) {
+            const isPlaceholder = msg.imageUrl === '__idb_image__';
             return (
               <React.Fragment key={msg.id}>
                 {renderTimestampPill()}
@@ -947,7 +1045,9 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
                     onContextMenu={(e) => e.preventDefault()}
                     className="max-w-[65%] select-none overflow-hidden rounded-[14px] shadow-[0_1px_3px_rgba(0,0,0,0.08)] transition active:scale-[0.98]"
                   >
-                    <img src={msg.imageUrl} alt="发送的图片" className="block w-full" draggable={false} />
+                    {isPlaceholder
+                      ? <div className="flex h-[120px] w-[120px] items-center justify-center bg-[#e8e8e8]" aria-label="图片加载中"><svg className="h-8 w-8 text-[#c0c0c0]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" /><path d="M21 15l-5-5L5 21" /></svg></div>
+                      : <img src={msg.imageUrl} alt="发送的图片" className="block w-full" draggable={false} />}
                   </div>
                   <AvatarCircle src={myAvatar} alt="我" sizeClass="h-[36px] w-[36px]" pinkFallback />
                 </div>
@@ -2537,13 +2637,13 @@ export const ChatConversationView: React.FC<ChatConversationViewProps> = ({
 
                 {/* Stats line */}
                 <div className="px-3.5 pt-1 pb-2">
-                  <span className="text-[calc(12px*var(--os-font-scale,1))] text-[#8a8a8f]">已总结 0 条 / 共 {messages.length} 条，待总结 {messages.length} 条</span>
+                  <span className="text-[calc(12px*var(--os-font-scale,1))] text-[#8a8a8f]">已总结 {summarizedUpTo} 条 / 共 {totalMsgs} 条，待总结 {pending} 条</span>
                 </div>
 
-                {/* Action buttons placeholder */}
+                {/* Action buttons */}
                 <div className="flex gap-2.5 px-3.5 pb-3">
-                  <button type="button" disabled className="flex-1 rounded-[10px] border border-[#e5e5ea] bg-white py-2 text-center text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#1c1c1e] opacity-50">总结下一批</button>
-                  <button type="button" disabled className="flex-1 rounded-[10px] border border-[#e5e5ea] bg-white py-2 text-center text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#1c1c1e] opacity-50">全部总结</button>
+                  <button type="button" disabled={pending === 0 || isSummarizing || !contactId} onClick={() => handleSummarizeBatch(false)} className={`flex-1 rounded-[10px] border border-[#e5e5ea] bg-white py-2 text-center text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#1c1c1e] transition active:scale-95 ${pending === 0 || isSummarizing ? 'opacity-50' : ''}`}>{isSummarizing ? '总结中…' : '总结下一批'}</button>
+                  <button type="button" disabled={pending === 0 || isSummarizing || !contactId} onClick={() => handleSummarizeBatch(true)} className={`flex-1 rounded-[10px] border border-[#e5e5ea] bg-white py-2 text-center text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#1c1c1e] transition active:scale-95 ${pending === 0 || isSummarizing ? 'opacity-50' : ''}`}>{isSummarizing ? '总结中…' : '全部总结'}</button>
                 </div>
               </div>
             </div>

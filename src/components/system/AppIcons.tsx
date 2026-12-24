@@ -110,7 +110,7 @@ export const DOCK_APPS: AppItem[] = [
   },
   {
     id: 'storage',
-    label: '存储',
+    label: '记忆',
     description: '本地数据与对话记录管理占位',
     tileClass: 'glass-dock-tile',
     isDock: true,
@@ -349,14 +349,13 @@ export const AppGlyph: React.FC<{
     case 'storage':
       return (
         <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
-          <ellipse cx="16" cy="9.2" rx="8.5" ry="3.6" fill={color} />
+          <rect x="7.5" y="7.5" width="17" height="17" rx="3.5" stroke={color} strokeWidth="2.4" />
+          <rect x="13" y="13" width="6" height="6" rx="1.2" fill={color} />
           <path
-            d="M7.5 12.6V16.4C7.5 18.4 11.3 20 16 20C20.7 20 24.5 18.4 24.5 16.4V12.6C22.4 14.1 19.4 14.9 16 14.9C12.6 14.9 9.6 14.1 7.5 12.6Z"
-            fill={color}
-          />
-          <path
-            d="M7.5 19.2V22.8C7.5 24.8 11.3 26.4 16 26.4C20.7 26.4 24.5 24.8 24.5 22.8V19.2C22.4 20.7 19.4 21.5 16 21.5C12.6 21.5 9.6 20.7 7.5 19.2Z"
-            fill={color}
+            d="M12.5 7.5V4M19.5 7.5V4M12.5 24.5V28M19.5 24.5V28M7.5 12.5H4M7.5 19.5H4M24.5 12.5H28M24.5 19.5H28"
+            stroke={color}
+            strokeWidth="2.4"
+            strokeLinecap="round"
           />
         </svg>
       );

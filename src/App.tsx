@@ -16,6 +16,7 @@ import {SettingsApp} from './components/settings/SettingsApp';
 import {SplashScreen} from './components/system/SplashScreen';
 import {FloatingPromptViewerBall} from './components/system/FloatingPromptViewerBall';
 import {ThemeApp} from './components/theme/ThemeApp';
+import {MemoryApp} from './components/memory/MemoryApp';
 import {WorldbookApp} from './components/worldbook/WorldbookApp';
 import {useThemePreferences} from './hooks/useThemePreferences';
 
@@ -148,6 +149,12 @@ export default function App() {
           </div>
         )}
 
+        {stage === 'home' && activeApp === 'storage' && (
+          <div className="absolute inset-0 z-20 bg-[#f5f5f7] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+            <MemoryApp onClose={() => setActiveApp(null)} />
+          </div>
+        )}
+
         {stage === 'home' && activeApp === 'settings' && (
           <div className="absolute inset-0 z-20 bg-[#fcfcfd] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <SettingsApp
@@ -165,6 +172,7 @@ export default function App() {
           activeApp !== 'profile' &&
           activeApp !== 'preset' &&
           activeApp !== 'worldbook' &&
+          activeApp !== 'storage' &&
           activeApp !== 'settings' && (
             <div className="absolute inset-0 z-20 bg-[#d6e6f6] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
               <PlaceholderApp

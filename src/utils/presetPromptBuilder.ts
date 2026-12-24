@@ -5,7 +5,7 @@ import type {
   PromptEntryRole,
   PromptModality,
 } from '../components/preset/PresetDetailPage';
-import {createDefaultPromptEntries} from '../components/preset/PresetDetailPage';
+import {createDefaultPromptEntries, createMemorySummarizeEntries} from '../components/preset/PresetDetailPage';
 import {collectActiveWorldbookContent, collectAllActiveWorldbookContent, collectAtmosphereContent} from './worldbookStorage';
 import {formatCompactTimestamp} from './timeUtils';
 
@@ -224,8 +224,33 @@ function getBuiltinDefaultPreset(): PresetDetailData {
   };
 }
 
+function getBuiltinMemorySummarizePreset(): PresetDetailData {
+  return {
+    id: 'preset-memory-summarize',
+    name: '默认记忆总结',
+    description: '内置记忆总结预设，用于将聊天记录总结为五层记忆系统的情节记忆。',
+    temperature: 0.3,
+    maxTokens: 1024,
+    contextTurns: 0,
+    prompt: '',
+    entries: createMemorySummarizeEntries(),
+  };
+}
+
 export function loadFullPresetById(presetId?: string): PresetDetailData | null {
   if (typeof window === 'undefined') return null;
+  // Handle built-in presets that may not be in storage yet
+  if (presetId === 'preset-memory-summarize') {
+    try {
+      const raw = window.localStorage.getItem('mini-phone-preset-v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { presets?: PresetDetailData[] };
+        const found = parsed.presets?.find((p) => p.id === presetId);
+        if (found) return found;
+      }
+    } catch { /* fall through */ }
+    return getBuiltinMemorySummarizePreset();
+  }
   try {
     const raw = window.localStorage.getItem('mini-phone-preset-v1');
     if (!raw) return getBuiltinDefaultPreset();

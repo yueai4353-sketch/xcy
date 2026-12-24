@@ -28,6 +28,8 @@ export interface ConversationSettings {
   autoSummarize?: boolean;
   autoSummarizeTrigger?: number;
   memoryInjectionCount?: number;
+  /** Index (exclusive) of the last summarized message in the messages array */
+  summarizedUpTo?: number;
   // Chat font & color
   bubbleFontSize?: number;
   bubbleFontColor?: string;

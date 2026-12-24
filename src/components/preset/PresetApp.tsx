@@ -19,6 +19,7 @@ import {
 } from '../../utils/archiveStorage';
 import {
   createDefaultPromptEntries,
+  createMemorySummarizeEntries,
   PresetDetailData,
   PresetDetailPage,
 } from './PresetDetailPage';
@@ -86,6 +87,16 @@ const DEFAULT_PRESETS: PresetItem[] = [
     prompt: '',
     entries: createDefaultPromptEntries(),
   },
+  {
+    id: 'preset-memory-summarize',
+    name: '默认记忆总结',
+    description: '内置记忆总结预设，用于将聊天记录总结为五层记忆系统的情节记忆。',
+    temperature: 0.3,
+    maxTokens: 1024,
+    contextTurns: 0,
+    prompt: '',
+    entries: createMemorySummarizeEntries(),
+  },
 ];
 
 const DEFAULT_STORE: PresetStore = {
@@ -114,6 +125,20 @@ function loadPresetStore(): PresetStore {
           }
           return p;
         });
+
+        // Inject built-in "默认记忆总结" preset if not present
+        if (!updatedPresets.some((p) => p.id === 'preset-memory-summarize')) {
+          updatedPresets.push({
+            id: 'preset-memory-summarize',
+            name: '默认记忆总结',
+            description: '内置记忆总结预设，用于将聊天记录总结为五层记忆系统的情节记忆。',
+            temperature: 0.3,
+            maxTokens: 1024,
+            contextTurns: 0,
+            prompt: '',
+            entries: createMemorySummarizeEntries(),
+          });
+        }
 
         return {
           activePresetId: parsed.activePresetId || parsed.presets[0].id,
