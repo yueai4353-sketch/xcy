@@ -19,6 +19,8 @@ import {
 } from '../../utils/archiveStorage';
 import {
   createDefaultPromptEntries,
+  createDefault2PromptEntries,
+  createDefault2ExtraEntries,
   createMemorySummarizeEntries,
   PresetDetailData,
   PresetDetailPage,
@@ -97,6 +99,16 @@ const DEFAULT_PRESETS: PresetItem[] = [
     prompt: '',
     entries: createMemorySummarizeEntries(),
   },
+  {
+    id: 'preset-default-v2',
+    name: '默认2',
+    description: '强化格式约束的聊天预设，在聊天历史后追加格式回顾提醒，减少AI丢格式。',
+    temperature: 0.8,
+    maxTokens: 1024,
+    contextTurns: 16,
+    prompt: '',
+    entries: [...createDefault2PromptEntries(), ...createDefault2ExtraEntries()],
+  },
 ];
 
 const DEFAULT_STORE: PresetStore = {
@@ -132,11 +144,19 @@ function loadPresetStore(): PresetStore {
             id: 'preset-memory-summarize',
             name: '默认记忆总结',
             description: '内置记忆总结预设，用于将聊天记录总结为五层记忆系统的情节记忆。',
-            temperature: 0.3,
-            maxTokens: 1024,
-            contextTurns: 0,
-            prompt: '',
+            temperature: 0.3, maxTokens: 1024, contextTurns: 0, prompt: '',
             entries: createMemorySummarizeEntries(),
+          });
+        }
+
+        // Inject built-in "默认2" preset if not present
+        if (!updatedPresets.some((p) => p.id === 'preset-default-v2')) {
+          updatedPresets.push({
+            id: 'preset-default-v2',
+            name: '默认2',
+            description: '强化格式约束的聊天预设，在聊天历史后追加格式回顾提醒，减少AI丢格式。',
+            temperature: 0.8, maxTokens: 1024, contextTurns: 16, prompt: '',
+            entries: [...createDefault2PromptEntries(), ...createDefault2ExtraEntries()],
           });
         }
 
