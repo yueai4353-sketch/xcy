@@ -127,7 +127,25 @@ function loadPresetStore(): PresetStore {
         const updatedPresets = parsed.presets.map((p) => {
           if (p.id === 'preset-default') {
             const existingIds = new Set((p.entries || []).map((e) => e.id));
-            const missingEntries = defaultEntries.filter((e) => !existingIds.has(e.id));
+            const dismissed = new Set(p.dismissedEntryIds || []);
+            const missingEntries = defaultEntries.filter((e) => !existingIds.has(e.id) && !dismissed.has(e.id));
+            if (missingEntries.length > 0) {
+              return {
+                ...p,
+                entries: [...(p.entries || []), ...missingEntries],
+              };
+            }
+          }
+          return p;
+        });
+
+        // 补齐/同步"默认2"预设中缺失的新内置条目
+        const default2Entries = [...createDefault2PromptEntries(), ...createDefault2ExtraEntries()];
+        const syncedPresets = updatedPresets.map((p) => {
+          if (p.id === 'preset-default-v2') {
+            const existingIds = new Set((p.entries || []).map((e) => e.id));
+            const dismissed = new Set(p.dismissedEntryIds || []);
+            const missingEntries = default2Entries.filter((e) => !existingIds.has(e.id) && !dismissed.has(e.id));
             if (missingEntries.length > 0) {
               return {
                 ...p,
@@ -139,8 +157,8 @@ function loadPresetStore(): PresetStore {
         });
 
         // Inject built-in "默认记忆总结" preset if not present
-        if (!updatedPresets.some((p) => p.id === 'preset-memory-summarize')) {
-          updatedPresets.push({
+        if (!syncedPresets.some((p) => p.id === 'preset-memory-summarize')) {
+          syncedPresets.push({
             id: 'preset-memory-summarize',
             name: '默认记忆总结',
             description: '内置记忆总结预设，用于将聊天记录总结为五层记忆系统的情节记忆。',
@@ -150,8 +168,8 @@ function loadPresetStore(): PresetStore {
         }
 
         // Inject built-in "默认2" preset if not present
-        if (!updatedPresets.some((p) => p.id === 'preset-default-v2')) {
-          updatedPresets.push({
+        if (!syncedPresets.some((p) => p.id === 'preset-default-v2')) {
+          syncedPresets.push({
             id: 'preset-default-v2',
             name: '默认2',
             description: '强化格式约束的聊天预设，在聊天历史后追加格式回顾提醒，减少AI丢格式。',
@@ -162,7 +180,7 @@ function loadPresetStore(): PresetStore {
 
         return {
           activePresetId: parsed.activePresetId || parsed.presets[0].id,
-          presets: updatedPresets,
+          presets: syncedPresets,
         };
       }
     }
@@ -588,9 +606,34 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
         if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON');
         
         const nextId = `preset-${Date.now()}`;
-        let entries = [];
-        if (Array.isArray(parsed.entries)) {
+        let entries: any[] = [];
+
+        // Helper: flatten a nuojiji-style block (with children/group/groupEnd) into a flat list
+        const flattenBlock = (b: any): any[] => {
+          const out: any[] = [];
+          const bt = b.type || 'custom';
+          if (bt === 'group') {
+            out.push({ id: b.id || `g-${Date.now()}-${Math.random().toString(36).slice(2,6)}`, title: b.name || '分组', category: 'chat', categoryLabel: '聊天 · 文字', role: b.role || 'system', injectMode: 'follow_order', appScope: 'all', modality: 'all', depth: 0, isMarker: false, enabled: b.enabled !== false, content: b.content || '', entryType: 'group', note: b.note || '' });
+            if (Array.isArray(b.children)) for (const c of b.children) out.push(...flattenBlock(c));
+            const hasEnd = Array.isArray(b.children) && b.children.some((c: any) => c.type === 'groupEnd');
+            if (!hasEnd) out.push({ id: `${b.id || 'g'}-end`, title: '', category: 'chat', categoryLabel: '', role: '', injectMode: 'follow_order', appScope: 'all', modality: 'all', depth: 0, isMarker: false, enabled: b.enabled !== false, content: '', entryType: 'groupEnd' });
+            return out;
+          }
+          if (bt === 'groupEnd') {
+            out.push({ id: b.id || `ge-${Date.now()}`, title: b.name || '', category: 'chat', categoryLabel: '', role: '', injectMode: 'follow_order', appScope: 'all', modality: 'all', depth: 0, isMarker: false, enabled: b.enabled !== false, content: '', entryType: 'groupEnd' });
+            return out;
+          }
+          const isMk = bt === 'marker';
+          out.push({ id: b.id || `e-${Date.now()}-${Math.random().toString(36).slice(2,6)}`, title: b.name || '导入的条目', category: isMk ? 'marker' : 'chat', categoryLabel: isMk ? 'Marker' : '聊天 · 文字', role: b.role || 'system', injectMode: 'follow_order', appScope: 'all', modality: 'all', depth: b.injection?.depth ?? 0, isMarker: isMk, enabled: b.enabled !== false, content: b.content || '', entryType: 'custom', note: b.note || '' });
+          return out;
+        };
+
+        if (Array.isArray(parsed.entries) && parsed.entries.length > 0) {
           entries = parsed.entries;
+        } else if (parsed._raw?.__nuojijiChatPreset && Array.isArray(parsed._raw?.blocks)) {
+          for (const block of parsed._raw.blocks) entries.push(...flattenBlock(block));
+        } else if (Array.isArray(parsed.blocks)) {
+          for (const block of parsed.blocks) entries.push(...flattenBlock(block));
         } else if (Array.isArray(parsed.prompts)) {
           // Compatibility with the provided JSON format
           entries = parsed.prompts.map((p: any) => ({
@@ -609,9 +652,14 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
           }));
         }
 
+        // Extract name from various formats
+        let presetName = '导入的预设';
+        if (typeof parsed.name === 'string' && parsed.name.trim()) presetName = parsed.name.trim();
+        else if (parsed._raw && typeof parsed._raw.name === 'string' && parsed._raw.name.trim()) presetName = parsed._raw.name.trim();
+
         const newPreset: PresetItem = {
           id: nextId,
-          name: typeof parsed.name === 'string' ? parsed.name : '导入的预设',
+          name: presetName,
           description: typeof parsed.description === 'string' ? parsed.description : '',
           temperature: typeof parsed.temperature === 'number' ? parsed.temperature : 0.85,
           maxTokens: typeof parsed.openai_max_tokens === 'number' ? parsed.openai_max_tokens : 1500,
@@ -738,6 +786,7 @@ export const PresetApp: React.FC<PresetAppProps> = ({onClose}) => {
               contextTurns: 16,
               prompt: '',
               entries: createDefaultPromptEntries(),
+              dismissedEntryIds: [],
             }
           : p,
       ),

@@ -7,6 +7,7 @@ import type {
 } from '../components/preset/PresetDetailPage';
 import {createDefaultPromptEntries, createMemorySummarizeEntries} from '../components/preset/PresetDetailPage';
 import {collectActiveWorldbookContent, collectAllActiveWorldbookContent, collectAtmosphereContent} from './worldbookStorage';
+import {collectMemoryContent} from './memoryStorage';
 import {formatCompactTimestamp} from './timeUtils';
 
 export interface AssembledPromptMessage {
@@ -27,6 +28,8 @@ export interface BuildPromptOptions {
   settingsVars?: Record<string, string | undefined>;
   worldDescription?: string;
   boundWorldbookIds?: string[];
+  contactId?: string;
+  memoryInjectionCount?: number;
   chatHistory?: Array<{role: 'user' | 'assistant'; content: string; timestamp?: number}>;
 }
 
@@ -78,12 +81,18 @@ export function buildPresetPromptMessages({
   settingsVars = {},
   worldDescription,
   boundWorldbookIds,
+  contactId,
+  memoryInjectionCount,
   chatHistory = [],
 }: BuildPromptOptions): AssembledPromptMessage[] {
   const entries = preset.entries ?? [];
-  const activeEntries = entries.filter((entry) =>
-    isEntryActiveForContext(entry, app, modality),
-  );
+  const activeEntries = entries.filter((entry) => {
+    // Skip structural groupEnd markers – they carry no content
+    if ((entry as any).entryType === 'groupEnd') return false;
+    // Skip group-start entries that have no content (pure structural)
+    if ((entry as any).entryType === 'group' && !entry.content?.trim()) return false;
+    return isEntryActiveForContext(entry, app, modality);
+  });
 
   const sequentialMessages: AssembledPromptMessage[] = [];
   const fixedDepthEntries: Array<{
@@ -120,18 +129,30 @@ export function buildPresetPromptMessages({
     boundWorldbookIds,
   );
 
+  // 收集五层记忆内容（核心/语义/自我=常驻，情节=关键词+最近，情感=关键词）
+  const memoryText = contactId
+    ? collectMemoryContent(contactId, historyContext, memoryInjectionCount ?? 50)
+    : '';
+
+  // 通过 isMarker + title 语义匹配特殊注入点，兼容所有 ID（v1 / v2 / merged / copied）
+  const isMarkerOf = (e: PromptEntryItem, title: string) =>
+    e.isMarker && e.title === title;
+
   for (const entry of activeEntries) {
     let resolvedContent = resolvePlaceholders(entry.content, userVars, charVars, settingsVars);
 
-    if (entry.id === 'entry-world-desc') {
+    if (isMarkerOf(entry, '世界观描述') || entry.id === 'entry-world-desc') {
       // 世界观描述：注入角色所属世界的 description
       resolvedContent = worldDescription?.trim() || '';
-    } else if (entry.id === 'entry-atmosphere') {
+    } else if (isMarkerOf(entry, '氛围') || entry.id === 'entry-atmosphere') {
       // 氛围：只注入氛围分组下绑定的世界书内容
       resolvedContent = atmosphereText;
-    } else if (entry.id === 'entry-worldbook') {
+    } else if (isMarkerOf(entry, '世界书') || entry.id === 'entry-worldbook') {
       // 统一世界书注入点：直接注入所有命中的世界书条目内容
       resolvedContent = worldbookText;
+    } else if (isMarkerOf(entry, '记忆')) {
+      // 五层记忆注入点：核心/语义/自我=常驻，情节=关键词+最近，情感=关键词触发
+      resolvedContent = memoryText;
     } else if (entry.id === 'entry-worldbook-before') {
       // 兼容旧预设
       const chunks = [resolvedContent, worldDescription?.trim(), worldBeforeText]
@@ -149,7 +170,7 @@ export function buildPresetPromptMessages({
         content: resolvedContent,
       });
     } else {
-      if (entry.id === 'entry-chat-history') {
+      if (isMarkerOf(entry, '聊天历史') || entry.id === 'entry-chat-history') {
         chatHistory.forEach((msg, idx) => {
           const num = idx + 1;
           const senderLabel = msg.role === 'user' ? '用户' : '角色';

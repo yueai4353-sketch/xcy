@@ -12,6 +12,7 @@ import {
   Download,
   Eye,
   Filter,
+  FolderOpen,
   GripVertical,
   Maximize2,
   Merge,
@@ -43,6 +44,10 @@ export interface PromptEntryItem {
   isMarker?: boolean;
   enabled: boolean;
   content: string;
+  /** Entry structural type: 'custom' (default), 'group' (folder start), 'groupEnd' (folder end) */
+  entryType?: 'custom' | 'group' | 'groupEnd';
+  /** Optional note / description for imported presets */
+  note?: string;
 }
 
 export interface PresetDetailData {
@@ -54,6 +59,8 @@ export interface PresetDetailData {
   contextTurns: number;
   prompt: string;
   entries?: PromptEntryItem[];
+  /** IDs of built-in entries that the user has deliberately deleted; prevents auto-sync from re-adding them */
+  dismissedEntryIds?: string[];
 }
 
 export const APP_SCOPE_LABELS: Record<PromptAppScope, string> = {
@@ -192,6 +199,20 @@ export function createDefaultPromptEntries(): PromptEntryItem[] {
         '[角色档案]\n姓名：{{char.name}}\n微信名称：{{char.wechatName}}\n微信号：{{char.wechatId}}\n个性签名：{{char.signature}}\n标签：{{char.tags}}\n时区：{{char.timezone}}\n一句话简介：{{char.briefPersona}}\n人设背景：{{char.persona}}\n性格特征：{{char.personality}}\n自定义设定：{{char.customSettings}}',
     },
     {
+      id: 'entry-memory',
+      title: '记忆',
+      category: 'marker',
+      categoryLabel: 'Marker',
+      role: 'system',
+      injectMode: 'follow_order',
+      appScope: 'all',
+      modality: 'all',
+      depth: 0,
+      isMarker: true,
+      enabled: true,
+      content: '',
+    },
+    {
       id: 'entry-quote-render',
       title: '包裹气泡渲染示例',
       category: 'chat',
@@ -306,6 +327,8 @@ export function createDefault2PromptEntries(): PromptEntryItem[] {
     { id: 'v2-atmosphere', title: '氛围', category: 'marker', categoryLabel: 'Marker', role: 'system', injectMode: 'follow_order', appScope: 'all', modality: 'all', depth: 0, isMarker: true, enabled: true, content: '' },
     { id: 'v2-char-desc', title: '角色描述', category: 'marker', categoryLabel: 'Marker', role: 'system', injectMode: 'follow_order', appScope: 'all', modality: 'all', depth: 0, isMarker: true, enabled: true,
       content: '[角色档案]\n姓名：{{char.name}}\n微信名称：{{char.wechatName}}\n微信号：{{char.wechatId}}\n个性签名：{{char.signature}}\n标签：{{char.tags}}\n时区：{{char.timezone}}\n一句话简介：{{char.briefPersona}}\n人设背景：{{char.persona}}\n性格特征：{{char.personality}}\n自定义设定：{{char.customSettings}}' },
+    { id: 'v2-memory', title: '记忆', category: 'marker', categoryLabel: 'Marker', role: 'system', injectMode: 'follow_order', appScope: 'all', modality: 'all', depth: 0, isMarker: true, enabled: true, content: '' },
+
     { id: 'v2-quote-render', title: '包裹气泡渲染', category: 'chat', categoryLabel: '包裹卡片 · 渲染', role: 'system', injectMode: 'follow_order', appScope: 'wechat', modality: 'online', depth: 0, enabled: true,
       content: '对话渲染规则：\n- 中文双引号\u201c...\u201d → 独占气泡\n- 括号/无引号文本 → 动作或旁白\n- 示例：\n\u201c嗯？你说什么？\u201d\n\n（歪头看了你一眼）\n\n\u201c算了不想理你了\u201d' },
     { id: 'v2-current-time', title: '当前时间', category: 'chat', categoryLabel: '聊天 · 文字', role: 'system', injectMode: 'follow_order', appScope: 'all', modality: 'all', depth: 0, enabled: true, content: '现在时间：{{settings.currentTime}}' },
@@ -440,6 +463,7 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
   const [fullscreenEntryId, setFullscreenEntryId] = useState<string | null>(
     null,
   );
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(new Set());
 
   // Long-press drag-to-reorder state
   const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
@@ -513,6 +537,34 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
     );
   }, [entries, activeFilter]);
 
+  // Build group nesting info: depth per entry and hidden-by-collapsed-group set
+  const groupInfo = useMemo(() => {
+    const depthMap = new Map<string, number>();
+    const hiddenSet = new Set<string>();
+    let depth = 0;
+    const groupStack: { id: string; collapsed: boolean }[] = [];
+    for (const e of entries) {
+      const et = e.entryType || 'custom';
+      if (et === 'groupEnd') {
+        if (groupStack.length > 0) groupStack.pop();
+        depth = groupStack.length;
+        depthMap.set(e.id, depth);
+        if (groupStack.some((g) => g.collapsed)) hiddenSet.add(e.id);
+        continue;
+      }
+      if (et === 'group') {
+        depthMap.set(e.id, depth);
+        if (groupStack.some((g) => g.collapsed)) hiddenSet.add(e.id);
+        groupStack.push({ id: e.id, collapsed: collapsedGroupIds.has(e.id) });
+        depth = groupStack.length;
+        continue;
+      }
+      depthMap.set(e.id, depth);
+      if (groupStack.some((g) => g.collapsed)) hiddenSet.add(e.id);
+    }
+    return { depthMap, hiddenSet };
+  }, [entries, collapsedGroupIds]);
+
   const fullscreenEntry = fullscreenEntryId
     ? entries.find((item) => item.id === fullscreenEntryId) ?? null
     : null;
@@ -566,7 +618,15 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
   };
 
   const handleDeleteEntry = (id: string) => {
-    updateEntries(entries.filter((item) => item.id !== id));
+    const nextEntries = entries.filter((item) => item.id !== id);
+    // Record dismissed built-in entry IDs so auto-sync won't re-add them
+    const dismissed = new Set(preset.dismissedEntryIds || []);
+    dismissed.add(id);
+    onUpdate({
+      ...preset,
+      entries: nextEntries,
+      dismissedEntryIds: [...dismissed],
+    });
     if (expandedEntryId === id) setExpandedEntryId(null);
     if (fullscreenEntryId === id) setFullscreenEntryId(null);
     onShowToast('已删除条目');
@@ -1216,6 +1276,16 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
           {/* Prompt Entry Cards (long-press any row or grip to drag & reorder) */}
           <div className="mt-3.5 flex flex-col gap-2.5">
             {filteredEntries.map((entry) => {
+              const entryType = entry.entryType || 'custom';
+              const nestDepth = groupInfo.depthMap.get(entry.id) ?? 0;
+              const isHiddenByGroup = groupInfo.hiddenSet.has(entry.id);
+
+              // Hide entries inside collapsed groups (but not groupEnd markers in filter mode)
+              if (isHiddenByGroup) return null;
+
+              // groupEnd entries are invisible structural markers
+              if (entryType === 'groupEnd') return null;
+
               const isExpanded = expandedEntryId === entry.id;
               const isSelected = selectedIds.includes(entry.id);
               const isDragging = draggingEntryId === entry.id;
@@ -1223,6 +1293,27 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
               const appScope = entry.appScope ?? 'all';
               const modality = entry.modality ?? 'all';
               const entryIndex = entries.findIndex((e) => e.id === entry.id);
+              const isGroupEntry = entryType === 'group';
+              const isGroupCollapsed = collapsedGroupIds.has(entry.id);
+
+              // Count children in group for display
+              let groupChildCount = 0;
+              let groupEnabledCount = 0;
+              if (isGroupEntry) {
+                let d = 0;
+                let started = false;
+                for (const e of entries) {
+                  if (e.id === entry.id) { started = true; d = 1; continue; }
+                  if (!started) continue;
+                  const et = e.entryType || 'custom';
+                  if (et === 'group') d++;
+                  if (et === 'groupEnd') { d--; if (d <= 0) break; }
+                  if (et !== 'groupEnd' && et !== 'group') {
+                    groupChildCount++;
+                    if (e.enabled) groupEnabledCount++;
+                  }
+                }
+              }
 
               return (
                 <div
@@ -1234,14 +1325,15 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
                       cardRefs.current.delete(entry.id);
                     }
                   }}
-                  style={
-                    isDragging
-                      ? {
-                          transform: `translate3d(0, ${dragOffsetY}px, 0) scale(1.02)`,
-                        }
-                      : undefined
-                  }
-                  className={`overflow-hidden rounded-[22px] bg-white ${
+                  style={{
+                    ...(isDragging
+                      ? { transform: `translate3d(0, ${dragOffsetY}px, 0) scale(1.02)` }
+                      : undefined),
+                    marginLeft: nestDepth > 0 ? `${nestDepth * 12}px` : undefined,
+                  }}
+                  className={`overflow-hidden rounded-[22px] ${
+                    isGroupEntry ? 'bg-[#f0eef8]' : 'bg-white'
+                  } ${
                     isDragging
                       ? 'relative z-20 touch-none shadow-[0_14px_32px_rgba(0,0,0,0.14)] ring-1 ring-black/10 select-none'
                       : 'shadow-[0_2px_10px_rgba(0,0,0,0.025)] transition'
@@ -1274,6 +1366,11 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
                           <Check className="h-[13px] w-[13px]" strokeWidth={2.6} />
                         )}
                       </button>
+                    ) : isGroupEntry ? (
+                      <FolderOpen
+                        className="h-[18px] w-[18px] shrink-0 text-[#7c5cbf]"
+                        strokeWidth={1.8}
+                      />
                     ) : (
                       <MessageSquare
                         className="h-[18px] w-[18px] shrink-0 text-[#6e6f75]"
@@ -1287,6 +1384,13 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
                         if (suppressNextClickRef.current) return;
                         if (multiSelectMode) {
                           handleToggleSelectId(entry.id);
+                        } else if (isGroupEntry) {
+                          setCollapsedGroupIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(entry.id)) next.delete(entry.id);
+                            else next.add(entry.id);
+                            return next;
+                          });
                         } else {
                           setExpandedEntryId((prev) =>
                             prev === entry.id ? null : entry.id,
@@ -1318,6 +1422,12 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
                           >
                             ◇
                           </span>
+                        ) : isGroupEntry ? (
+                          <ChevronDown
+                            className={`h-[13px] w-[13px] shrink-0 text-[#7c5cbf] transition-transform duration-150 ${
+                              isGroupCollapsed ? '-rotate-90' : ''
+                            }`}
+                          />
                         ) : (
                           <ChevronRight
                             className={`h-[13px] w-[13px] shrink-0 text-[#55575d] transition-transform duration-150 ${
@@ -1325,12 +1435,17 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
                             }`}
                           />
                         )}
-                        <span className="truncate text-[calc(15px*var(--os-font-scale,1))] font-medium text-[#1c1c1e]">
+                        <span className={`truncate text-[calc(15px*var(--os-font-scale,1))] font-medium ${isGroupEntry ? 'text-[#5a3e9e]' : 'text-[#1c1c1e]'}`}>
                           {entry.title}
                         </span>
+                        {isGroupEntry && (
+                          <span className="ml-1 shrink-0 rounded-md bg-[#e8e3f5] px-1.5 py-[1px] text-[calc(10.5px*var(--os-font-scale,1))] font-semibold text-[#7c5cbf] tabular-nums">
+                            {groupEnabledCount}/{groupChildCount}
+                          </span>
+                        )}
                       </div>
 
-                      {!isExpanded && (
+                      {!isExpanded && !isGroupEntry && (
                         <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-[18px]">
                           <span
                             className={`rounded-[6px] px-2 py-[2px] text-[calc(11px*var(--os-font-scale,1))] font-medium ${
@@ -1363,7 +1478,7 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
                   </div>
 
                   {/* Expanded Body (faithfully matching IMG_6164_cbd03306.jpeg) */}
-                  {!multiSelectMode && isExpanded && (
+                  {!multiSelectMode && isExpanded && !isGroupEntry && (
                     <div className="px-4 pb-4">
                       {/* Dashed Horizontal Divider */}
                       <div className="border-t border-dashed border-black/[0.08]" />
@@ -1580,11 +1695,57 @@ export const PresetDetailPage: React.FC<PresetDetailPageProps> = ({
             <button
               type="button"
               onClick={() => setShowAddEntryModal(true)}
-              className="mt-1 flex h-[46px] w-full items-center justify-center gap-1.5 rounded-[20px] border border-dashed border-black/15 bg-white/70 text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#55575d] transition hover:bg-white active:scale-[0.99]"
+              className="mt-1 flex h-[46px] flex-1 items-center justify-center gap-1.5 rounded-[20px] border border-dashed border-black/15 bg-white/70 text-[calc(13.5px*var(--os-font-scale,1))] font-medium text-[#55575d] transition hover:bg-white active:scale-[0.99]"
             >
               <Plus className="h-[15px] w-[15px]" strokeWidth={2.2} />
               <span>新增条目</span>
             </button>
+            <div className="mt-1.5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const groupId = `group-${Date.now()}`;
+                  const groupEndId = `${groupId}-end`;
+                  const groupEntry: PromptEntryItem = {
+                    id: groupId,
+                    title: '新建分组',
+                    category: 'chat',
+                    categoryLabel: '聊天 · 文字',
+                    role: 'system',
+                    injectMode: 'follow_order',
+                    appScope: 'all',
+                    modality: 'all',
+                    depth: 0,
+                    isMarker: false,
+                    enabled: true,
+                    content: '',
+                    entryType: 'group',
+                  };
+                  const groupEndEntry: PromptEntryItem = {
+                    id: groupEndId,
+                    title: '',
+                    category: 'chat',
+                    categoryLabel: '',
+                    role: 'system',
+                    injectMode: 'follow_order',
+                    appScope: 'all',
+                    modality: 'all',
+                    depth: 0,
+                    isMarker: false,
+                    enabled: true,
+                    content: '',
+                    entryType: 'groupEnd',
+                  };
+                  updateEntries([...entries, groupEntry, groupEndEntry]);
+                  setExpandedEntryId(groupId);
+                  onShowToast('已新建分组');
+                }}
+                className="flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[18px] border border-dashed border-[#c4b5e3]/60 bg-[#f8f5ff] text-[calc(13px*var(--os-font-scale,1))] font-medium text-[#7c5cbf] transition hover:bg-[#f0eef8] active:scale-[0.99]"
+              >
+                <FolderOpen className="h-[14px] w-[14px]" strokeWidth={2} />
+                <span>新建分组</span>
+              </button>
+            </div>
           </div>
         </section>
       </div>

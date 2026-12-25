@@ -96,7 +96,7 @@ function buildSettingsVars(s: ConversationSettings, charTimezone?: string): Reco
         aiTimeStr = now.toLocaleString('zh-CN', {hour12: false});
       }
     } else if (tz === 'auto') {
-      aiTimeStr = `${now.toLocaleString('zh-CN', {hour12: false})}（请根据上下文自行判断角色所在时区并推算当地时间）`;
+      aiTimeStr = '请根据上下文自行判断角色所在时区并推算当地时间';
     } else if (tz.startsWith('UTC')) {
       const m = /^UTC([+-]\d+(?::\d+)?)$/.exec(tz);
       if (m) {
@@ -674,6 +674,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
       settingsVars: buildSettingsVars(activeSettings, linked?.timezone),
       worldDescription: conv.linkedCharId ? charWorldDescMap.get(conv.linkedCharId) : undefined,
       boundWorldbookIds: activeSettings.worldbookIds,
+      contactId: conv.linkedCharId || conv.id,
+      memoryInjectionCount: activeSettings.memoryInjectionCount,
       chatHistory: recentMsgs,
     });
   }, [selectedConversation, chatSettingsMap, archiveCharById, charWorldDescMap, userProfile, xiaoyouArchive]);
@@ -924,6 +926,8 @@ export const ChatApp: React.FC<ChatAppProps> = ({onClose}) => {
           settingsVars: buildSettingsVars(activeSettings, linked?.timezone),
           worldDescription: conv.linkedCharId ? charWorldDescMap.get(conv.linkedCharId) : undefined,
           boundWorldbookIds: activeSettings.worldbookIds,
+          contactId: conv.linkedCharId || conv.id,
+          memoryInjectionCount: activeSettings.memoryInjectionCount,
           chatHistory: filteredMessages.map((m, i) => ({
             role: (m.sender === 'me' ? 'user' : 'assistant') as 'user' | 'assistant',
             content: typeof recentMsgs[i].content === 'string' ? recentMsgs[i].content as string : (recentMsgs[i].content as ChatMessageContentPart[]).filter((p) => p.type === 'text').map((p) => (p as {text: string}).text).join('\n') || '[图片]',

@@ -97,6 +97,132 @@ export function saveSelfMemories(c: string, it: SelfMemory[]) { ensureIdx(c); du
 export function removeSelfMemory(c: string, mid: string) { saveSelfMemories(c, loadSelfMemories(c).filter(m => m.id !== mid)); }
 
 
+/* --- Collect memory content for prompt injection --- */
+/**
+ * Collects all five layers of memory for a contact and formats them for injection.
+ * - Core / Semantic / Self → constant (always injected)
+ * - Episodic → keyword match (tags vs historyContext) + most recent N entries
+ * - Emotional → keyword match (trigger/emotion vs historyContext)
+ * @param contactId  The character's contact ID
+ * @param historyContext  Concatenated chat history text for keyword matching
+ * @param maxCount  Max total memory entries to inject (default 50)
+ */
+export function collectMemoryContent(
+  contactId: string,
+  historyContext = '',
+  maxCount = 50,
+): string {
+  if (!contactId) return '';
+  const haystack = historyContext.toLowerCase();
+  const sections: string[] = [];
+
+  // --- 1. Core memory — always inject (永不遗忘) ---
+  const coreItems = loadCoreMemories(contactId);
+  if (coreItems.length > 0) {
+    const lines = coreItems
+      .sort((a, b) => b.importance - a.importance)
+      .slice(0, maxCount)
+      .map((m) => `- ${m.content}${m.reason ? `（${m.reason}）` : ''}`);
+    sections.push(`[核心记忆]\n${lines.join('\n')}`);
+  }
+
+  // --- 2. Semantic memory — always inject (事实/偏好/信念) ---
+  const semItems = loadSemanticMemories(contactId);
+  if (semItems.length > 0) {
+    const typeLabels: Record<string, string> = {
+      fact: '事实', preference: '偏好', ritual: '仪式', belief: '信念', plan: '计划',
+    };
+    const lines = semItems
+      .sort((a, b) => b.confidence - a.confidence)
+      .slice(0, maxCount)
+      .map((m) => `- [${typeLabels[m.type] || m.type}] ${m.key}：${m.value}`);
+    sections.push(`[语义记忆]\n${lines.join('\n')}`);
+  }
+
+  // --- 3. Self memory — always inject (成长/反思) ---
+  const selfItems = loadSelfMemories(contactId);
+  if (selfItems.length > 0) {
+    const typeLabels: Record<string, string> = {
+      narrative: '关系叙事', mood: '心境', growth: '成长', reflection: '反思', preference_change: '偏好变化',
+    };
+    const lines = selfItems
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, Math.min(maxCount, 20))
+      .map((m) => `- [${typeLabels[m.type] || m.type}] ${m.content}`);
+    sections.push(`[自我记忆]\n${lines.join('\n')}`);
+  }
+
+  // --- 4. Episodic memory — keyword match (tags) + recent fallback ---
+  const epItems = loadEpisodicMemories(contactId).filter((m) => !m.archived);
+  if (epItems.length > 0) {
+    const matched = new Set<string>();
+    // Keyword triggered: match tags against chat history
+    if (haystack) {
+      for (const m of epItems) {
+        if (m.tags && m.tags.length > 0) {
+          const hit = m.tags.some((t) => haystack.includes(t.toLowerCase()));
+          if (hit) matched.add(m.id);
+        }
+      }
+    }
+    // Always include high-importance and most recent episodes
+    const sorted = [...epItems].sort((a, b) => b.createdAt - a.createdAt);
+    for (const m of sorted.slice(0, Math.max(5, Math.floor(maxCount / 3)))) {
+      matched.add(m.id);
+    }
+    for (const m of epItems.filter((e) => e.importance >= 8)) {
+      matched.add(m.id);
+    }
+    const selected = epItems
+      .filter((m) => matched.has(m.id))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, maxCount);
+    if (selected.length > 0) {
+      const lines = selected.map(
+        (m) => `- [${m.date}] ${m.content}${m.emotionalTone ? `（情绪：${m.emotionalTone}）` : ''}`,
+      );
+      sections.push(`[情节记忆]\n${lines.join('\n')}`);
+    }
+  }
+
+  // --- 5. Emotional memory — keyword match (trigger/emotion) ---
+  const emItems = loadEmotionalMemories(contactId);
+  if (emItems.length > 0) {
+    const matched: EmotionalMemory[] = [];
+    if (haystack) {
+      for (const m of emItems) {
+        const triggers = [m.trigger, m.emotion, m.pattern].filter(Boolean) as string[];
+        if (triggers.some((t) => haystack.includes(t.toLowerCase()))) {
+          matched.push(m);
+        }
+      }
+    }
+    // Always include high-intensity emotional memories
+    for (const m of emItems) {
+      if ((m.intensity ?? 0) >= 8 && !matched.some((x) => x.id === m.id)) {
+        matched.push(m);
+      }
+    }
+    if (matched.length > 0) {
+      const lines = matched
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, Math.min(maxCount, 15))
+        .map((m) => `- ${m.content}${m.emotion ? `（${m.emotion}）` : ''}`);
+      sections.push(`[情感记忆]\n${lines.join('\n')}`);
+    }
+  }
+
+  // --- Emotional baseline ---
+  const bl = loadEmotionalBaseline(contactId);
+  if (bl && (bl.trust !== 5 || bl.warmth !== 5 || bl.safety !== 5)) {
+    sections.push(
+      `[情感基线] 信任:${bl.trust} 温暖:${bl.warmth} 安全感:${bl.safety} 依赖:${bl.dependence} 欣赏:${bl.admiration} 伤痛:${bl.pain}`,
+    );
+  }
+
+  return sections.join('\n\n');
+}
+
 /* --- Contact Index --- */
 export function loadContactIndex(): string[] { return loadS<string>(IDX); }
 function ensureIdx(cid: string) { const i = loadContactIndex(); if (!i.includes(cid)) dual(IDX, [...i, cid]); }
